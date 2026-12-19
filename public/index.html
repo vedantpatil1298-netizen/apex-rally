@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#0b101a">
+  <title>Apex Rally</title>
+  <link rel="icon" href="/assets/apex.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/hero.webp" as="image">
+  <link rel="preload" href="/assets/montserrat-latin-wght-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="backdrop"></div>
+  <canvas id="game" aria-label="3D rally" hidden></canvas>
+  <main id="ui"></main>
+  <div id="overlay"></div>
+  <output id="toast" aria-live="polite"></output>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

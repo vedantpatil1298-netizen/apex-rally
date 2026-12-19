@@ -1,0 +1,9 @@
+{
+  "name": "apex-rally",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local browser rally racing with LAN parties",
+  "scripts": { "start": "node server.mjs", "test": "node --test tests/*.test.mjs" },
+  "engines": { "node": ">=20" }
+}
