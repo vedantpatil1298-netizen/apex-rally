@@ -93,7 +93,7 @@ export function spawn(track,carId=0,slot=0){
   // Time-trial groups use parallel ghost start lanes, so all clocks start at the same line.
   const a={car:carId,dist:0,offset:slot?(slot%2?-1:1)*(1.85+Math.floor((slot-1)/2)*1.06):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
-    brake:0,throttle:0,skid:0,offroad:0,impact:0,hits:0,bodyPitch:0,bodyRoll:0,
+    brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,hits:0,bodyPitch:0,bodyRoll:0,
     pitch:0,roll:0,heave:0,vertical:0,penalty:0,finished:0,time:0,resetWait:0,stopped:0}
   position(track,a)
   return a
@@ -113,7 +113,9 @@ export function step(track,a,input) {
   track.at(a.dist,road)
   const v=abs(a.speed), rev=a.speed<-.1, dir=rev?-1:1
   const assist=input.assist!==false
-  const hand=input.handbrake?1:0
+  // Rear tyre grip returns progressively after the lever is released.
+  a.handPressure=approach(a.handPressure,input.handbrake?1:0,input.handbrake?16:5)
+  const hand=a.handPressure
   const gas=clamp(input.gas||0,0,1),pedal=clamp(input.brake||0,0,1)
   const raw=clamp(input.steer||0,-1,1)
   const edge=abs(a.offset)-track.half
@@ -147,9 +149,12 @@ export function step(track,a,input) {
   const drag=(.30+.00085*v*v+loose*(1.3+v*.191)+(.38+v*.019)*(1-a.throttle))
   const braking=clamp(a.brake+hand*.56+(gas && a.speed<-.3?1:0),0,1)*g*1.05
   // Speed-sensitive rack with faster unwind for keyboard taps.
-  const lock=(.515/(1+v*v*.0085)+.047)*(hand?1.34:1)*(assist?1:1.14)
+  const slip=abs(a.side)/max(5,v)
+  const slide=clamp((slip-.08)/.22,0,1)
+  const lock=(.515/(1+v*v*.0085)+.047)*(1+.38*max(hand,slide))*(assist?1:1.14)
   const steerTarget=raw*lock
-  a.steer=approach(a.steer,steerTarget,abs(steerTarget)<abs(a.steer)?12:7.6)
+  const unwinding=steerTarget*a.steer<=0 || abs(steerTarget)<abs(a.steer)
+  a.steer=approach(a.steer,steerTarget,unwinding?13:8)
   const l=spec.wheelbase,front=l*.47,rear=l-front
   const transfer=clamp((braking-engine)*.013,-.075,.115)
   const frontLimit=g*(.53+transfer)*(1-.21*a.brake)*(spec.drive==='FWD'?1-.145*a.throttle:1)
@@ -159,19 +164,24 @@ export function step(track,a,input) {
   const ff=frontLimit*tanh(sf*10.9),fr=rearLimit*tanh(sr*12.8)
   const lateral=ff+fr-9.81*road.bank
   // Yaw moment and stability control. Loosening the rear axle lets the car rotate.
-  const safeYaw=(hand?1.68:1.08)*g/max(5,v)
+  const safeYaw=(1.08+.60*hand)*g/max(5,v)
   const desired=clamp(a.steer*a.speed/l,-safeYaw,safeYaw)
-  const damping=(assist?4.8:2.7)*spec.balance*(1-.64*hand)
-  let yawAcc=(ff*front-fr*rear)/1.48+damping*(desired-a.yaw)
-  if(hand) yawAcc+=a.steer*2.25
+  // During a slide, taper the stability assist. Opposite lock can still
+  // arrest rotation even when both axles are near the traction limit.
+  const damping=(assist?4.8:2.7)*spec.balance*(1-.66*max(hand,slide))
+  const countersteer=clamp(-a.steer/lock*sign(a.yaw),0,1)
+  const catchTorque=(assist?5:3.5)*slide*countersteer*a.yaw
+  const yawAcc=(ff*front-fr*rear)/1.48+damping*(desired-a.yaw)+hand*a.steer*1.7-catchTorque
   a.yaw=clamp(a.yaw+yawAcc*DT,-1.85,1.85)
   let side=a.side+(lateral-a.yaw*a.speed)*DT
   const low=clamp((8-v)/4,0,1)
   a.yaw=mix(a.yaw,desired,low*.22)
   side=mix(side,rear*a.yaw,low*.36)
   if(v<.25 && !gas && !pedal){a.yaw=0;side=0}
-  const gripLimit=max(.4,v*(hand?.44:assist?.19:.32))
-  a.side=clamp(side,-gripLimit,gripLimit)
+  // Bleed off excessive slip as a force over time. Clipping lateral velocity
+  // here would instantly change the direction of travel on handbrake release.
+  const slipLimit=max(.45,v*((assist?.25:.32)+.15*hand))
+  a.side=side-sign(side)*max(0,abs(side)-slipLimit)*.035
   const slope=road.g*cos(angle)+road.bank*sin(angle)
   const ax=engine-9.81*slope+a.side*a.yaw-abs(ff*sin(a.steer))*dir
   let speed=a.speed+ax*DT
@@ -184,17 +194,17 @@ export function step(track,a,input) {
   const outSpeed=speed*sin(d)+a.side*cos(d)
   a.dist+=ds
   a.offset+=outSpeed*DT
-  // Contact with a barrier removes the outward component and deflects the nose.
+  // Reflect the outward component at the barrier while preserving body heading.
   const sideSign=sign(a.offset), limit=track.wall(sideSign,a.dist)
   a.impact=max(0,a.impact-2.8*DT)
   if(abs(a.offset)>limit){
-    const hit=abs(outSpeed)
+    const hit=max(0,outSpeed*sideSign)
     if(hit>1.4 && !a.impact)a.hits++
     a.offset=sideSign*(limit-.04)
-    a.speed*=max(.30,1-hit*.058)
-    a.side=-sideSign*min(3,hit*.28)
-    a.yaw=-sideSign*min(.48,hit*.038)
-    a.heading=road.h+clamp(angle*.26,-.115,.115)-sideSign*.06
+    const impulse=sideSign*hit*1.14
+    a.speed=(a.speed-impulse*sin(d))*max(.55,1-hit*.028)
+    a.side-=impulse*cos(d)
+    a.yaw=clamp(a.yaw-sideSign*min(.48,hit*.055),-1.85,1.85)
     a.impact=max(a.impact,min(1,hit*.12))
   }
   if(a.dist<-13){a.dist=-13;a.speed=0;a.side=0}

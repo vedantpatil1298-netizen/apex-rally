@@ -68,6 +68,36 @@ test('surface-dependent braking and running wide affect speed',()=>{
   for(let j=0;j<50;j++)step(t,s,{})
   assert.ok(brake(0,true).speed<s.speed)
 })
+test('handbrake release carries lateral momentum and countersteer catches the slide',()=>{
+  for(const stage of [0,1,3]) for(const assist of [true,false]){
+    const track=makeTrack(stage)
+    track.half=100
+    track.wall=()=>100
+    const a=spawn(track,2)
+    a.speed=20
+    for(let i=0;i<46;i++)step(track,a,{steer:.8,handbrake:true,gas:.4,assist})
+    assert.ok(a.yaw>1 && a.side<-3)
+
+    const neutralExit={...a}
+    const sideBeforeRelease=a.side
+    const catchSlide={steer:-.75,gas:.4,assist}
+    step(track,a,catchSlide)
+    assert.ok(Math.abs(a.side-sideBeforeRelease)<.35,'sideways speed must not snap')
+    for(let i=1;i<40;i++)step(track,a,catchSlide)
+    for(let i=0;i<40;i++)step(track,neutralExit,{gas:.4,assist})
+    assert.ok(a.yaw<neutralExit.yaw*.55,'opposite lock must visibly reduce rotation')
+  }
+})
+test('a barrier deflects a slide without snapping the car to the road heading',()=>{
+  const track=makeTrack(0)
+  const a=spawn(track)
+  a.speed=18
+  a.heading=.65
+  a.offset=track.wall(1)-.02
+  step(track,a,{})
+  assert.ok(a.impact>0 && a.side<0)
+  assert.ok(Math.abs(a.heading-.65)<.02)
+})
 test('fixed steps are reproducible and keep the vehicle finite within bounds',()=>{
   const t=makeTrack(3),s=spawn(t,3),b=spawn(t,3),rng=random(2382)
   let cmd

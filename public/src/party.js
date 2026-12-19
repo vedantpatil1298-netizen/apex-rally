@@ -252,7 +252,9 @@ export class Party {
     const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)
     const prev=this._lastCmd, age=stamp-this._lastSend
     const changed=!prev || gas!==prev.gas || brake!==prev.brake || steer!==prev.steer || flags!==prev.flags
-    if (!input.reset && (age<(this.Socket.hosted?100:18) || (!changed && age<100))) return
+    const driftInput=prev && ((flags^prev.flags)&1 || steer*prev.steer<0)
+    const interval=this.Socket.hosted?50:18
+    if (!input.reset && !driftInput && age<(changed?interval:100)) return
     const cmd={op:'input',round:this.room.round,seq:++this._seq,tick,gas,brake,steer,flags}
     const pending=this._pending, last=pending[pending.length-1]
     if (last?.tick===tick) {

@@ -69,7 +69,8 @@ export class HostedSocket {
     this.client=globalThis.RallySupabase.createClient(URL,KEY,{
       auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
     })
-    this.lobby=await this._channel('vedants-rally-discovery-v1',m=>this._discover(m))
+    // The snapshot layout changed with the new drift state.
+    this.lobby=await this._channel('vedants-rally-discovery-v2',m=>this._discover(m))
     if (this.readyState!==0) return
     this.readyState=1
     this.onopen()

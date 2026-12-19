@@ -333,7 +333,6 @@ class Stage {
     const velHeading=a.heading+Math.atan2(a.side,max(v,8))*.62
     const diff=wrap(velHeading-this.camHeading)
     this.camHeading+=diff*(1-exp(-dt*7.7))
-    if(abs(diff)>1.4)this.camHeading=velHeading
     this.camGrade=ease(this.camGrade,a.pitch-a.bodyPitch,1-exp(-dt*9))
     const close=view===2&&!lookBack,wide=view===1
     const heading=(close?a.heading:this.camHeading)+(lookBack?PI:0)
