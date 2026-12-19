@@ -271,13 +271,13 @@ async function connect(action){
 }
 function inviteQR(){
   showDialog('qr',modal('Party '+party.room.code,`<button class="largeQr" aria-label="Close QR code" data-do="close">${shareCode()}</button>
-    <p>${party.link.includes('127.0.0.1')?'This party is available on this computer only.':'Scan to join on the same Wi-Fi.'}</p>`))
+    <p>${party.link.includes('127.0.0.1')?'This party is available on this computer only.':'Scan to join this party.'}</p>`))
 }
 async function shareInvite(){
   const url=party.link
   if(!url||!navigator.share)return
   try{
-    await navigator.share({title:"Vedant's Rally Game",text:"Join my Vedant's Rally Game party on the same Wi-Fi.",url})
+    await navigator.share({title:"Vedant's Rally Game",text:"Join my Vedant's Rally Game party.",url})
   }catch(error){
     if(error.name!=='AbortError'&&url===party.link)notify('Sharing is unavailable. Use Copy link or scan the code.')
   }

@@ -179,7 +179,7 @@ export const settings=(p,racing=false)=>modal('Settings',`
   <p>Auto adjusts detail while you drive. Low power reduces resolution, shadows and scenery for slower devices.</p>
   ${btn('close','Done','check','primary')}`)
 export const partyForm=(p,code='')=>modal(code?'Join party':'Multiplayer',`
-  <p>Race with up to six drivers on the same Wi-Fi. Each driver needs a separate browser or device.</p>
+  <p>Race with up to six drivers. Share an invite link to join the party.</p>
   ${nameInput(p)}
   ${code?'':btn('create','Create party','plus','primary')+'<div class="divider"></div>'}
   <label class="textInput">Party code<input id="code" maxlength="6" autocomplete="off" inputmode="numeric" placeholder="6-digit code" value="${esc(code)}"></label>
@@ -200,7 +200,7 @@ export function lobby(p,qr){
       <div class="share"><button data-do="qr" class="qr" aria-label="Enlarge invitation QR code" title="Enlarge invitation QR code">${qr}</button><div>
         <small>Party code</small><h3>${r.code}</h3>
         <div class="shareRow"><input aria-label="Invitation link" readonly id="shareLink" value="${esc(p.link)}">${btn('copy','Copy link','copy','minor')}${navigator.share&&!p.link.includes('127.0.0.1')?btn('share','Share','share','minor'):''}</div>
-        <p>${p.link.includes('127.0.0.1')?'Loopback only. Open the link in another tab on this computer.':'Share this link or scan the code on the same Wi-Fi.'}</p>
+        <p>${p.link.includes('127.0.0.1')?'Loopback only. Open the link in another tab on this computer.':'Share this link or scan the code to join.'}</p>
       </div></div>
     </div>
     <div class="setup">

@@ -1,5 +1,16 @@
-# Vercel deployment
+# Deployment
 
-Import this repository into Vercel with the project root set to the repository root. The included vercel.json serves the public directory without a build step.
+Vercel serves the static files in public using vercel.json. Public parties use
+Supabase Realtime Broadcast on the dedicated project configured in
+public/src/hosted-socket.js. Its publishable key is intended for browser use.
+Never put a service-role key in the frontend.
 
-Solo racing, the garage and local browser saves work on Vercel. Multiplayer currently requires the Node server in server.mjs, which maintains live WebSocket connections and room state. Vercel static hosting does not run that server. For multiplayer, deploy the Node server on a persistent WebSocket host and configure a compatible public backend before enabling online parties. The current server is intentionally restricted to loopback and private LAN addresses.
+The party creator runs the authoritative simulation in their browser. Keep the
+host tab open and in the foreground during a race. Guests can join from other
+networks using the invite link or six-digit code. A host closing the tab ends
+the hosted party. Public Broadcast channels provide casual play and do not
+provide a trusted anti-cheat server. Realtime service quotas apply.
+
+For local and LAN play, run npm start (or the included start command). The
+local Node server uses WebSockets and the same simulation. Run npm test for
+the local physics and party tests.

@@ -1,6 +1,7 @@
 // Network play. Reliable messages manage the room, while compact binary frames
 // carry authoritative cars. Only controls travel from a driver to the server.
 import {DT, makeTrack, spawn, step} from './physics.js'
+import {HostedSocket} from './hosted-socket.js'
 
 const TICK=DT*1000
 const maxLead=Math.round(500/TICK) // same horizon as the server's input timeout
@@ -28,7 +29,8 @@ export class Party {
     this.onClose=onClose
     this.onError=onError
     this.origin=origin
-    this.Socket=WebSocket
+    const local = /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\..*|10\..*|172\.(1[6-9]|2\d|3[01])\..*)$/.test(globalThis.location?.hostname || '')
+    this.Socket=local || !globalThis.location ? WebSocket : HostedSocket
     this._clear()
   }
 
@@ -102,11 +104,11 @@ export class Party {
         if (joined) this.onClose(message)
         else reject(new Error(message))
       }
-      this._timer=setTimeout(()=>fail('Connection timed out. Check that the local server is running.'),8_000)
+      this._timer=setTimeout(()=>fail(this.Socket.hosted ? 'Party service timed out. Check your connection or request a new invite.' : 'Connection timed out. Check that the local server is running.'),8_000)
       socket.binaryType='arraybuffer'
       socket.onopen=()=>{ if (socket===this.ws) this._send({...hello,t:now()}) }
       socket.onerror=noop // The close event also covers failed handshakes.
-      socket.onclose=()=>fail('Party connection lost. Check your Wi-Fi connection and rejoin.')
+      socket.onclose=()=>fail(this.Socket.hosted ? 'Party connection lost. The host may have left or the service disconnected. Rejoin or create a new party.' : 'Party connection lost. Check your Wi-Fi connection and rejoin.')
       socket.onmessage=({data})=>{
         if (socket!==this.ws) return
         if (typeof data!=='string') return this._snapshot(new Float32Array(data))
@@ -250,7 +252,7 @@ export class Party {
     const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)
     const prev=this._lastCmd, age=stamp-this._lastSend
     const changed=!prev || gas!==prev.gas || brake!==prev.brake || steer!==prev.steer || flags!==prev.flags
-    if (!input.reset && (age<18 || (!changed && age<100))) return
+    if (!input.reset && (age<(this.Socket.hosted?100:18) || (!changed && age<100))) return
     const cmd={op:'input',round:this.room.round,seq:++this._seq,tick,gas,brake,steer,flags}
     const pending=this._pending, last=pending[pending.length-1]
     if (last?.tick===tick) {
