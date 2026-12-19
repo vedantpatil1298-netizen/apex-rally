@@ -24,8 +24,8 @@ function makeSign(label){
     if(banner){
       ctx.textAlign='left'
       ctx.font='italic 1000 67px Montserrat, sans-serif'
-      ctx.fillText('APEX',219,68,189)
-      ctx.fillStyle=gold;ctx.fillText('RALLY',426,68,228)
+      ctx.fillText('VEDANT’S',205,68,255)
+      ctx.fillStyle=gold;ctx.fillText('RALLY GAME',466,68,200)
       ctx.font='900 72px Montserrat, sans-serif'
       ctx.fillStyle='#fff';ctx.fillText(label,703,68,283)
       ctx.fillRect(675,30,3,68)

@@ -59,21 +59,11 @@ export const helmet=()=>`<svg class="helmet" viewBox="0 0 64 64" aria-hidden="tr
   <circle cx="26" cy="29" r="4.2" fill="#0a1321"/><circle cx="26" cy="29" r="1.7" fill="#98a1b2"/>
   <path d="m13 51 31 2-6 4-25-2z" fill="#42485a"/>
 </svg>`
-const logo=`<h1 class="logo" aria-label="Apex Rally">
-<svg viewBox="0 0 340 155" role="img" aria-hidden="true" fill="currentColor">
- <g transform="translate(30 3) skewX(-13) scale(.90 1)" fill-rule="evenodd">
-  <path d="M0 79 33 0H69l28 79H66l-3.6-13H33L28 79zM40 46h16L49 21Z"/>
-  <path transform="translate(7)" d="M94 79V0h49c24 0 33 13 33 29 0 20-15 31-35 31h-18v19zm29-59v20h14c12 0 13-20 0-20z"/>
-  <path transform="translate(7)" d="M180 0h69l-2 20h-39v10h34v18h-34v11h41v20h-69z"/>
-  <path d="M238 0h32l14 21 15-21h31l-31 38 30 41h-34l-15-22-16 22h-31l32-40z" transform="translate(56) scale(.87 1)"/>
- </g>
- <g transform="translate(16 91) skewX(-13) scale(.941 1)" fill="var(--gold)" fill-rule="evenodd">
-  <path d="M0 60V0h38c16 0 25 8 25 21 0 10-5 17-14 20l13 19H38L28 44h-6v16zm22-44v13h10c10 0 10-13 1-13z"/>
-  <path transform="translate(8)" d="M59 60 84 0h27l22 60h-23l-3-10H84l-3 10zm30-25h13l-6-20z"/>
-  <path transform="translate(12)" d="M134 0h22v44h27v16h-49zM187 0h22v44h27v16h-49z"/>
-  <path transform="translate(19)" d="M210 0h24l11 20 12-20h23l-25 39v21h-22V39Z"/>
-  <path transform="translate(19)" d="M286 0h19l-29 60h-19z" opacity=".96"/>
-  <path transform="translate(19)" d="M311 0h12l-29 60h-12z" opacity=".56"/>
+const logo= `<h1 class="logo" aria-label="Vedant's Rally Game">
+<svg viewBox="0 0 340 155" role="img" aria-hidden="true">
+ <g font-family="Montserrat,Arial,sans-serif" font-weight="900" font-style="italic">
+  <text x="9" y="70" font-size="67" textLength="319" lengthAdjust="spacingAndGlyphs" fill="currentColor">VEDANT'S</text>
+  <text x="5" y="143" font-size="57" textLength="324" lengthAdjust="spacingAndGlyphs" fill="var(--gold)">RALLY GAME</text>
  </g>
 </svg></h1>`
 export const mainMenu=[['play','Play','play'],['party','Multiplayer','team'],['garage','My Garage','garage'],['stages','Stages','road'],['records','Records','trophy'],['settings','Settings','gear']]

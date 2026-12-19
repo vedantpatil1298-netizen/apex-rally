@@ -131,7 +131,7 @@ function teamBanner() {
       polygon(c,i===0?'#92582e':i===1?'#d18124':'#ffbc19',[[x,189],[x+28,189],[x+85,65],[x+57,65]]);
     }
     c.fillStyle='#ffffff';c.font='italic 1000 139px Arial, Helvetica, sans-serif';
-    c.fillText('APEX',183,174,386);
+    c.fillText('VEDANT’S RALLY GAME',183,174,386);
     c.fillStyle='#ffbf20';c.fillText('RALLY',575,174,431);
     c.fillRect(0,237,1024,19);
   });

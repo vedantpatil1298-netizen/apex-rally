@@ -277,7 +277,7 @@ async function shareInvite(){
   const url=party.link
   if(!url||!navigator.share)return
   try{
-    await navigator.share({title:'Apex Rally',text:'Join my Apex Rally party on the same Wi-Fi.',url})
+    await navigator.share({title:"Vedant's Rally Game",text:"Join my Vedant's Rally Game party on the same Wi-Fi.",url})
   }catch(error){
     if(error.name!=='AbortError'&&url===party.link)notify('Sharing is unavailable. Use Copy link or scan the code.')
   }

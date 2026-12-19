@@ -1,12 +1,12 @@
-# Apex Rally
+# Vedant's Rally Game
 
 A 3D, point-to-point rally game for desktop and touch browsers. Four cars, four stages and optional parties for two to six drivers. The game, server, fonts, textures and sound synthesis work locally.
 
 ## Play on this Mac
 
-1. Double-click **Start Apex Rally.command** in Finder. It opens [Apex Rally](http://127.0.0.1:4173/) in your browser. If you downloaded a ZIP, extract the entire folder first.
+1. Double-click **Start Vedant's Rally Game.command** in Finder. It opens [Vedant's Rally Game](http://127.0.0.1:4173/) in your browser. If you downloaded a ZIP, extract the entire folder first.
 2. Choose **Play** for the first stage. Hold **W** or the up arrow during the countdown. The car moves when the clock starts.
-3. Leave the computer awake while friends are connected. Double-click **Stop Apex Rally.command** when finished. Closing a browser tab leaves the server running.
+3. Leave the computer awake while friends are connected. Double-click **Stop Vedant's Rally Game.command** when finished. Closing a browser tab leaves the server running.
 
 The launcher uses an installed Node.js 20 or newer, including the compatible copy on this Mac. For a manual start on macOS, Windows or Linux, open a terminal in the folder containing this file and run the following.
 
