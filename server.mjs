@@ -9,6 +9,10 @@ import { gzip } from 'node:zlib'
 import { WebSocketServer } from './vendor/ws/wrapper.mjs'
 import { hostParties, LIMIT } from './server/parties.mjs'
 
+import unlock from './api/unlock.mjs'
+if(!process.env.RALLY_AUTH)try{
+  process.env.RALLY_AUTH=await readFile(join(os.homedir(),'.config','vedants-rally-game','private.json'),'utf8')
+}catch{}
 const compress = promisify(gzip)
 const root = await realpath(fileURLToPath(new URL('./public', import.meta.url)))
 const types = {
@@ -46,6 +50,7 @@ function serve(info, hosts) {
       res.end(text)
     }
     if (!hosts.has(req.headers.host)) return end(403,'Unknown host')
+    if(req.url==='/api/unlock')return unlock(req,res)
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(405)
     let path
     try { path = decodeURIComponent(req.url.split('?')[0]) } catch { return end(400) }

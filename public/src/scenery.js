@@ -35,12 +35,41 @@ function makeSign(label){
   return new T.MeshBasicMaterial({map:tex,side:T.DoubleSide})
 }
 
-function treeGeometry(id,lod){
+// One repeated silhouette per environment keeps each 80 m section to one
+// instanced draw for its trees, towers or basalt columns.
+function propGeometry(id,lod){
   const b=new Batch(),r=random(893),c=climates[id]
   const trunk=color(c.bark), base=color(c.leaf),tip=color(c.tip)
   const snow=id===3
   const ring=2*PI
-  if(id===2){
+  if(id===4){
+    b.box(0,.15,0,.06,.56,.06,trunk)
+    const crown=[[0,.31,.6],[.3,1,.81],[.69,.95,1],[.92,.64,1.19],[1,0,1.25]]
+    b.stack(0,.32,0,.29,.68,.27,lod?6:9,crown,base.clone().lerp(tip,.58),.48,r)
+    if(lod!==2)for(let i=0;i<4;i++){
+      const a=i*PI/2+.46
+      b.stack(.19*cos(a),.27+.049*i,.19*sin(a),.18,.43,.19,5,crown,
+        base.clone().lerp(tip,i*.29),.54,r,a)
+    }
+  }else if(id===5){
+    b.box(0,.4,0,.28,1.12,.27,base)
+    b.box(0,.97,0,.17,.06,.18,trunk)
+    const panes=tip.clone().multiplyScalar(3.4)
+    for(const s of [-1,1])for(let j=0;j<11;j++){
+      const y=.12+j*.077
+      const x=s*.141,z=s*.136
+      const end=.118-r()*.12
+      b.quad([-.119,y,z],[end,y,z],[end,y+.014,z],[-.119,y+.014,z],panes,r())
+      b.quad([x,y,-.117],[x,y,end],[x,y+.014,end],[x,y+.014,-.117],panes,r())
+    }
+  }else if(id===6){
+    // Flat, fractured tops with the warm light of the lava at their base.
+    b.stack(0,-.26,0,.186,1.26,.186,6,
+      [[0,1,.52],[.91,1,.76],[.96,.99,.9],[1,.87,1.12],[1,0,1.4]],base,.18,r)
+    for(let i=0;i<b.p.length;i+=3){
+      b.c[i]+=.68*max(0,.45-b.p[i+1])
+    }
+  }else if(id===2){
     // Saguaro silhouettes
     for(const i of [0,-1,1]){
       const h=i===0?1:i===1?.72:.58,y=i===0?-.04:i===1?.41:.25
@@ -88,10 +117,11 @@ function treeGeometry(id,lod){
   return b.geometry()
 }
 function groundRise(id,d,r){
+  if(id===5)return 0
   const w=max(0,abs(r)-(id===1?6.45:9.35))
   const bank=sin(.054*d+2* Math.sign(r))*1.5+sin(.018*d-1.35)*1.4
   if(id===1 && r<0)return -w*1.48
-  const slope=id===1?1.03:id===2?.51:.33
+  const slope=id===1?1.03:id===2?.51:id===4?.14:.33
   return w*(slope+.11*bank)+min(1,w*.26)*(sin(d*.16+.6*r)*.46+cos(r*1.09+d*.3)*.23)+.062*w*sin(.63*d-.25*r)
 }
 function groundPoint(t,d,r,dy=0){
@@ -105,17 +135,24 @@ function surface(group,t,begin,end,mats){
   const s=random(40032+begin)
   for(const side of [-1,0,1]){
     const p=[],uv=[],vc=[],ix=[]
-    const n=side===0?3:shoulder.length
+    const n=side===0?(id===5?7:3):shoulder.length
     for(let d=begin;d<=end;d+=2){
       for(let j=0;j<n;j++){
         const i=p.length/3
-        const x=side===0?half*(j-1):side*(half+shoulder[j])
+        const x=side===0?half*(2*j/(n-1)-1):side*(half+shoulder[j])
         const pt=groundPoint(t,d,x)
         p.push(pt.x,pt.y,pt.z)
         let tone=side===0?asphalt:verge.clone().lerp(base,clamp((j-1)*.43,0,1))
         const ao=side===0?1:(1+.28*(s()-.5))*max(.55,1-.032*max(0,j-3))*1.14
-        vc.push(tone.r*ao,tone.g*ao,tone.b*ao)
-        if(side===0)uv.push(j*.5,d/21)
+        if(id===5 && side===0){
+          // Bake the alternating lamp pools directly into the road.
+          const light=(.5+.5*cos((d-10)*PI/10))*(x/half)**2
+          vc.push(1+light*(x>0?7:.15),1+light*(x>0?.2:4),1+light*4)
+        }else if(id===6 && side && d>=24 && d<=t.length-24){
+          const glow=max(0,1-abs(shoulder[j]-4.5)/3.7)*(.74+.19*sin(d*.36))
+          vc.push(tone.r*ao+glow,tone.g*ao+.046*glow,tone.b*ao)
+        }else vc.push(tone.r*ao,tone.g*ao,tone.b*ao)
+        if(side===0)uv.push(j/(n-1),d/21)
         else uv.push(x/8,d/8)
         if(j && d>begin){
           if(side===-1)ix.push(i-n-1,i,i-n,i-n-1,i-1,i)
@@ -146,6 +183,124 @@ function house(b,p,r,snow) {
       b.box(x+k*w*.5,yy,z+n*1.8,.15,1.4,1.05,glass)
       b.box(x+n*1.7,yy,z+k*d*.5,1.04,1.4,.15,glass)
     }
+  }
+}
+
+function harvestField(b,t,start,side,rng){
+  const offset=side*(t.half+3.67)
+  for(let d=start;d<start+80;d+=4){
+    if(abs(d-12)<16 || abs(d-t.length+8)<16)continue
+    const p=groundPoint(t,d,offset),q=groundPoint(t,d+4,offset)
+    b.box(p.x,p.y+.58,p.z,.19,1.48,.19,'#653c21',p.h)
+    for(const h of [.49,1.13]){
+      b.quad([p.x,p.y+h,p.z],[q.x,q.y+h,q.z],[q.x,q.y+h+.17,q.z],[p.x,p.y+h+.17,p.z],'#a86638')
+    }
+  }
+  if(start<0 || start%160!==(side<0?80:0))return
+  const p=t.point(start+36,side*(24+rng()*13),14+rng()*10)
+  const size=6+rng()*4
+  const stripe=side<0?'#12789a':'#c53832'
+  const rings=[[.46,.14],[1,.58],[1.57,.97],[2.07,1],[2.44,.74],[2.64,.32],[2.67,0]]
+  const point=([y,r],a)=>[p.x+size*r*cos(a),p.y+size*y,p.z+size*r*sin(a)]
+  for(let i=0;i<16;i++){
+    const a=i*PI/8,next=a+PI/8
+    for(let j=1;j<rings.length;j++){
+      const low=rings[j-1],high=rings[j]
+      b.quad(point(low,a),point(high,a),point(high,next),point(low,next),i%2?stripe:'#ffecb2')
+    }
+    if(i%4===0)b.box(p.x+.8*cos(a),p.y+.25*size,p.z+.8*sin(a),.06,size*.46,.06,'#4c3926')
+  }
+  b.box(p.x,p.y,p.z,1.78,1.56,1.78,'#98632a')
+}
+
+function dockyard(b,lights,t,start,side,rng){
+  const neon=side<0?'#49f8ff':'#ff499f'
+  const metal='#4b5874'
+  for(let d=start+10;d<start+80;d+=20){
+    if(abs(d-10)<12 || abs(d-t.length)<12)continue
+    const p=t.point(d,side*(t.half+2))
+    const head=t.point(d,side*(t.half+.88),6)
+    b.box(p.x,p.y+3,p.z,.19,6.1,.19,metal,p.h)
+    b.box(head.x,head.y,head.z,2.5,.18,.48,metal,p.h)
+    lights.box(head.x,head.y-.12,head.z,2.46,.12,.49,neon,p.h)
+    lights.box(p.x,p.y+2.58,p.z,.205,2.92,.205,neon,p.h)
+  }
+  const paints=['#b4383d','#13417e','#307e81','#db8128','#8e9eaa']
+  for(let d=start+8;d<start+80;d+=16){
+    const p=t.point(d,side*(13+rng()*3))
+    const tiers=1+Math.floor(rng()*3)
+    for(let j=0;j<tiers;j++){
+      const y=p.y+1.05+j*2.62
+      const paint=paints[Math.floor(rng()*paints.length)]
+      b.box(p.x,y,p.z,3.25,2.57,11.6,paint,p.h)
+      for(let k=-5;k<=5;k++){
+        const x=p.x-side*p.cos*1.64-k*p.sin
+        const z=p.z-side*p.sin*1.64+k*p.cos
+        b.box(x,y,z,.08,2.34,.17,paint,p.h)
+      }
+    }
+  }
+  if(start%160!==0 || abs(start+54-t.length)<20)return
+  const p=t.point(start+54,side*(t.half+3.3))
+  const steel='#c35326'
+  b.box(p.x,p.y+5.6,p.z,.9,12.4,1.52,steel,p.h)
+  lights.box(p.x,p.y+5.2,p.z,.97,6.5,1.56,neon,p.h)
+  if(side>0)return
+  const beam=t.point(start+54,0,10.2)
+  b.box(beam.x,beam.y,beam.z,29,1.47,1.54,steel,beam.h)
+  lights.box(beam.x,beam.y-.72,beam.z,29,.21,1.59,'#a7ffff',beam.h)
+  const cab=t.point(start+54,6.25,8.24)
+  b.box(cab.x,cab.y,cab.z,2.84,2.42,2.38,steel,cab.h)
+  b.box(cab.x,cab.y+.14,cab.z,2.88,1.13,2.42,'#121733',cab.h)
+  for(let i=-7;i<=7;i++){
+    const q=t.point(start+54,i,10.18)
+    b.box(q.x,q.y,q.z,.37,1.21,1.55,'#2d344b',q.h)
+  }
+}
+
+function lavaChannel(lights,t,start,side){
+  // Follow the terrain's two-metre grid so the banks meet the glow on slopes.
+  let previous
+  const rnd=random(48+start*100+side)
+  const crust=color('#7c241a'),molten=color('#ff4406'),core=color('#ffda51')
+  // Leave solid ground beneath the spectators and the timing gates.
+  for(let d=max(24,start);d<=min(t.length-24,start+80);d+=2){
+    const left=groundPoint(t,d,side*(t.half+3.5),.045)
+    const right=groundPoint(t,d,side*(t.half+5.6),.045)
+    const channel=u=>[left.x+(right.x-left.x)*u,left.y+(right.y-left.y)*u,left.z+(right.z-left.z)*u]
+    const flow=d*side
+    const path=.5+.10*sin(flow*.47)+.11*sin(flow*1.27)
+    const width=.07+.065*cos(flow*1.11)
+    const row=[channel(0),channel(.11+.08*sin(flow*1.64)),channel(path-width),
+      channel(path+width),channel(.87+.12*cos(flow*1.94)),channel(1)]
+    if(previous)for(let j=0;j<5;j++){
+      const heat=j===2?core:j===1||j===3?molten:crust
+      lights.tri(previous[j],row[j],row[j+1],heat,.36+.84*rnd())
+      lights.tri(previous[j],row[j+1],previous[j+1],heat,.51+.66*rnd())
+    }
+    previous=row
+  }
+}
+
+function lavaFall(b,lights,t,d,side,rng){
+  const height=7+rng()*9
+  const p=groundPoint(t,d,side*(t.half+10))
+  const point=(x,y,z)=>[p.x+side*x*p.cos-z*p.sin,p.y+y,p.z+side*x*p.sin+z*p.cos]
+  for(let i=-3;i<=3;i++){
+    const h=height*(1.15-abs(i)*.15+.19*rng())
+    const base=point(i===0?2:rng(),-4,i*2.75)
+    b.stack(...base,2.18,h+4,2.34,6,[[0,1,.53],[.98,1,.92],[1,.91,1.2],[1,0,1.4]],'#423946',.06,rng,p.h)
+  }
+  const pool=groundPoint(t,d,side*(t.half+5.25),.1)
+  const ledge=point(-.65,height,0)
+  for(let j=0;j<5;j++){
+    const start=-1.14+j*.48
+    const tone=['#cd3411','#ff7c0f','#ffe284','#ff780e','#ec310b'][j]
+    const endpoint=z=>[pool.x-z*p.sin,pool.y,pool.z+z*p.cos]
+    const top=z=>[ledge[0]-z*p.sin,ledge[1],ledge[2]+z*p.cos]
+    const lip=z=>point(-1.1,height*.39,z)
+    lights.quad(top(start),top(start+.48),lip(start+.48),lip(start),tone)
+    lights.quad(lip(start),lip(start+.48),endpoint((start+.48)*1.5),endpoint(start*1.5),tone,.81)
   }
 }
 
@@ -298,16 +453,17 @@ function flexPosts(chunk,car,dt){
   }
 }
 
-function chunk(t,start,mats,treeLODs){
+function chunk(t,start,mats,propLODs){
   const group=new T.Group()
   const end=start+80
   surface(group,t,start,end,mats)
   const id=t.cfg.id,c=climates[id],half=t.half
   const rng=random(t.cfg.seed*341+start)
-  const b=new Batch(),detail=new Batch(),trees=[],posts=[]
+  const b=new Batch(),detail=new Batch(),props=[],posts=[]
+  const lights=mats.glow?new Batch():null
   const between=(min,max)=>min+(max-min)*rng()
   const green=color(c.bush)
-  const rock=color(c.rock),trunk=color(c.bark)
+  const rock=color(c.rock)
   const occupied=(d)=>abs(d-8)<21||abs(d-(t.length-10))<20
   for(const s of [-1,1]){
     const sea=s===-1 && id===1
@@ -318,18 +474,33 @@ function chunk(t,start,mats,treeLODs){
       for(let k=0;k<2;k++)b.box(p.x,p.y+h-.099-k*.37,p.z,.107,.208,.107,'#de2230',p.h)
       posts.push({base:p,first,end:b.p.length,dist:d,offset:s*(half+.57),rest:null})
     }
-    if(id===1){
+    if(id===1 || id===5){
       rail(b,t,s,start,80,half+1.27,.74,.43,'#b8bbc4')
       rail(b,t,s,start,80,half+1.25,.93,.09,'#ffffff')
-    }else if(id!==1 && rng()>.61 && !occupied(start+40)){
+    }else if(id===4){
+      harvestField(b,t,start,s,rng)
+    }else if(rng()>.61 && !occupied(start+40)){
       rail(b,t,s,start+12,56,half+2,.92,.1,'#f0552a')
+    }
+    if(id===5){
+      dockyard(b,lights,t,start,s,rng)
+      for(let d=start+9;d<end;d+=15){
+        const p=t.point(d,s*between(27,39),-2)
+        props.push([p.x,p.y,p.z,between(19,54),-p.h,between(.65,1.4),between(.78,1.26)])
+      }
+      continue
+    }
+    const hasFall=id===6 && start%160===(s<0?0:80) && start+43<t.length-24
+    if(id===6){
+      lavaChannel(lights,t,start,s)
+      if(hasFall)lavaFall(b,lights,t,start+43,s,rng)
     }
     // Stones and scattered tufts of grass on the verge.
     for(let j=0;j<164;j++){
       const d=between(start,end),o=s*(half+between(-.31,sea?1.42:4.3))
       const p=groundPoint(t,d,o,-.03)
       const sz=between(.025,.118)
-      if(abs(o)<half || rng()<.26 || id===3) {
+      if(abs(o)<half || rng()<.26 || id===3 || id===6) {
         detail.tri([p.x-sz,p.y,p.z],[p.x,p.y+sz,p.z+sz],[p.x+sz,p.y,p.z],rock,between(.36,1.22))
       }else{
         const r=sz*2.8
@@ -341,14 +512,14 @@ function chunk(t,start,mats,treeLODs){
     }
     if(sea)continue
     for(let d=start;d<end;d+=between(3,9)){
-      if(occupied(d))continue
-      const edge=between(half+4.62,half+9.8)
+      if(occupied(d) || (hasFall && abs(d-start-43)<5))continue
+      const edge=between(half+(id===6?7.8:4.62),half+9.8)
       const sz=between(.28,min(edge-half-3.36,3.66))
       const p=groundPoint(t,d,s*edge,-sz*.72)
       b.stack(p.x,p.y,p.z,sz,sz*between(1.1,2.2),sz*between(.7,1.5),5,
         [[0,1,.8],[.65,.93,.84],[.92,.62,1],[1,0,1.19]],id===3&&rng()>.6?c.grass:rock,.48,rng,d)
     }
-    for(let d=start;d<end;d+=between(.6,2.9)){
+    for(let d=start;d<end && id!==6;d+=between(.6,2.9)){
       if(occupied(d))continue
       const p=groundPoint(t,d,s*between(half+4.74,half+11),-.78)
       const size=between(.75,1.82)
@@ -371,15 +542,19 @@ function chunk(t,start,mats,treeLODs){
         house(b,p,rng,id===3)
       }
     }
-    const count=id===0||id===3?108:id===1?37:14
+    const count=[108,37,14,108,42,0,79][id]
     for(let j=0;j<count;j++){
       const d=between(start,end)
       const o=between(j%4===0?half+5.79:half+8.25,j%4===0?half+10:45)
       if(occupied(d) && o<14)continue
+      if(hasFall && abs(d-start-43)<5 && o<16)continue
       const p=groundPoint(t,d,s*o,-.71)
-      let size=id===2?between(2.1,5.4):id===1?between(6,14):between(7.2,21)
-      if(id===0 || id===3)size*=.89+.15*sin(d*.099+s*.38)
-      trees.push([p.x,p.y,p.z,size,between(0,tau),between(.61,1.33),between(.81,1.29)])
+      let size
+      if(id===6)size=between(2.4,min(26,o*.61))
+      else if(id===2)size=between(2.1,5.4)
+      else if(id===1 || id===4)size=between(6,14)
+      else size=between(7.2,21)*(.89+.15*sin(d*.099+s*.38))
+      props.push([p.x,p.y,p.z,size,between(0,tau),between(.61,1.33),between(.81,1.29)])
     }
   }
   for(const n of t.notes) {
@@ -405,17 +580,20 @@ function chunk(t,start,mats,treeLODs){
     placedSign(group,mats,p,label,1.84,.58)
   }
   const positions=mesh(group,b.geometry(),mats.solid).geometry.attributes.position
-  const fine=mesh(group,detail.geometry(),mats.solid,false,true)
-  const inst=new T.InstancedMesh(treeLODs[0],mats.solid,trees.length)
+  if(lights?.p.length)mesh(group,lights.geometry(),mats.glow,false,false)
+  const fine=detail.p.length?mesh(group,detail.geometry(),mats.solid,false,true):null
+  const inst=new T.InstancedMesh(propLODs[0],mats.solid,props.length)
   const temp=new T.Object3D()
-  trees.sort((a,b)=>b[3]-a[3])
-  trees.forEach(([x,y,z,h,a,tone,width],i)=>{
+  props.sort((a,b)=>b[3]-a[3])
+  props.forEach(([x,y,z,h,a,tone,width],i)=>{
     temp.position.set(x,y,z)
     temp.rotation.y=a
     temp.scale.set(h*width,h,h*width)
     temp.updateMatrix()
     inst.setMatrixAt(i,temp.matrix)
-    inst.setColorAt(i,new T.Color(tone,tone*(.9+.16*rng()),tone*(.87+.23*rng())))
+    const tint=new T.Color(tone,tone*(.9+.16*rng()),tone*(.87+.23*rng()))
+    if(id===4)tint.g*=between(.31,1.76)
+    inst.setColorAt(i,tint)
   })
   inst.castShadow=true;inst.receiveShadow=true
   inst.computeBoundingSphere()
@@ -428,16 +606,18 @@ const tau=PI*2
 export function landscape(scene,t){
   const mats={
     solid:new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}),
-    road:new T.MeshPhongMaterial({map:makeRoad(t.cfg.id),specular:t.cfg.id===1?'#38332f':'#231d15',shininess:15}),
+    road:new T.MeshPhongMaterial({map:makeRoad(t.cfg.id),specular:t.cfg.surface==='Tarmac'?'#38332f':'#231d15',
+      shininess:15,vertexColors:t.cfg.id===5}),
     ground:new T.MeshLambertMaterial({map:terrainTex(),vertexColors:true,side:T.DoubleSide}),
     labels:new Map(signs.map(s=>[s,makeSign(s)]))
   }
-  const treeLODs=[0,1,2].map(i=>treeGeometry(t.cfg.id,i))
+  if(t.cfg.id===5 || t.cfg.id===6)mats.glow=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+  const propLODs=[0,1,2].map(i=>propGeometry(t.cfg.id,i))
   const chunks=new Map()
   // A moving window keeps memory bounded even for long stages.
   function build(start){
     if(chunks.has(start))return
-    const c=chunk(t,start,mats,treeLODs)
+    const c=chunk(t,start,mats,propLODs)
     chunks.set(start,c);scene.add(c.group)
   }
   function discard(k){
@@ -460,15 +640,16 @@ export function landscape(scene,t){
       const d=abs(delta)
       if(d<81)flexPosts(c,car,dt)
       const lod=level===0?(d<80?1:2):d<76&&level===2?0:d<148?1:2
-      c.inst.geometry=treeLODs[lod]
+      c.inst.geometry=propLODs[lod]
       c.inst.count=Math.ceil(c.count*(level===0?.64:1))
       c.inst.castShadow=level>0 && d<113
-      c.fine.visible=level>0 && d<118
+      if(c.fine)c.fine.visible=level>0 && d<118
     }
   }
   return {update,dispose(){
     for(const k of chunks.keys())discard(k)
-    for(const g of treeLODs)g.dispose()
+    for(const g of propLODs)g.dispose()
+    mats.glow?.dispose()
     for(const m of [mats.solid,mats.road,mats.ground,...mats.labels.values()]){m.map?.dispose();m.dispose()}
   }}
 }

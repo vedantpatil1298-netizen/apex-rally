@@ -1,20 +1,29 @@
-// All synthesis happens locally. The game loop only controls native Web Audio
+// Engine synthesis happens locally. The game loop only controls native Web Audio
 // nodes. Cache a combustion loop per engine and share the stereo road textures.
 const cars = [
   // Relative arrival times at the exhaust collector, cylinder levels, pipe resonance and boost.
   { timing: [0, .20, -.06, .16], power: [1.08, .76, .98, .79], pipe: 106, turbo: 1 },
   { timing: [0, -.03, .02, .04], power: [.96, .93, .85, 1], pipe: 157, turbo: 0 },
   { timing: [0, -.03, .05, 0, -.01, .05], power: [1, .85, .93, 1.06, .88, 1], pipe: 128, turbo: 0 },
-  { timing: [0, .04, -.10, .07, -.08], power: [.86, 1.1, .82, .86, 1], pipe: 133, turbo: 1.25 }
+  { timing: [0, .04, -.10, .07, -.08], power: [.86, 1.1, .82, .86, 1], pipe: 133, turbo: 1.25 },
+  { timing: [0, .11, .02, .09, 0, .05], power: [1, .75, 1, .92, 1, .8], pipe: 88, turbo: 0 },
+  { timing: [0, .04, -.03], power: [.95, 1, .84], pipe: 156, turbo: .88 },
+  { timing: [0, .08, -.14, .07, 0, .1, -.13, .08], power: [1, .8, .71, 1, .91, .77, 1, .86], pipe: 76, turbo: 0 },
+  { timing: [0, -.06, .05, .01], power: [1, .98, .84, 1], pipe: 143, turbo: 1.35 },
+  { timing: [0, .03, -.04, .05, -.01, .04, -.03, .01, -.02, .05], power: [1, .81, .95, .84, 1, .92, .87, .96, .91, 1], pipe: 179, turbo: 1.5 }
 ]
 const roads = [
   // Rolling noise, gravel impacts, tire resonance, sharpness
   [.21, .26, 560, 1.2],
   [.15, .01, 930, 14],
   [.20, .19, 480, 1.7],
-  [.12, .08, 1270, 4]
+  [.12, .08, 1270, 4],
+  [.2, .24, 525, 1.2],
+  [.16, .01, 985, 12],
+  [.21, .21, 440, 1.6]
 ]
 const headroom = .8
+const grades = ['Hairpin', 'Sharp', 'Slow', 'Medium', 'Fast', 'Flat']
 const cooldown = { impact: .18, tick: .3, go: .4, split: .22, finish: .8, record: .8 }
 const clamp = x => Math.max(0, Math.min(1, x || 0))
 const random = () => Math.random() * 2 - 1
@@ -89,6 +98,26 @@ function filter(ctx, type, freq, q) {
   return node
 }
 
+// A loose panel strikes its mount, then rebounds. Reuse one short loop
+// for every car so bumps and speed changes never allocate new voices.
+function panelBuffer(ctx) {
+  const hz = 16000
+  const buffer = ctx.createBuffer(1, hz * 2, hz)
+  const a = buffer.getChannelData(0)
+  for (let i = 0; i < 28; i++) {
+    const start = Math.round((i + .16 + random() * .12) * a.length / 28)
+    const strength = .62 + .35 * random()
+    for (let j = 0; j < 610; j++) {
+      const t = j / hz
+      const knock = Math.sin(tau * 174 * t) + .52 * Math.sin(tau * 692 * t)
+      const s = strength * Math.exp(-t * 145) * (knock + .58 * random())
+      a[start + j] += s
+      a[start + j + 180] -= s * .53
+    }
+  }
+  return buffer
+}
+
 export class RallyAudio {
   constructor() {
     this.volume = .72
@@ -110,6 +139,13 @@ export class RallyAudio {
       this.master.gain.value = this.volume * headroom
       this.master.connect(ctx.destination)
       this.noise = texture(ctx, false)
+      // One local sprite, synthesized with Piper en_US-joe-medium. Each
+      // grade has left then right, including radio compression and squelch.
+      fetch(new URL('../assets/codriver.mp3', import.meta.url))
+        .then(res => res.arrayBuffer())
+        .then(bytes => ctx.decodeAudioData(bytes))
+        .then(buffer => { this.calls = buffer })
+        .catch(() => {}) // Use device speech if this browser cannot decode MP3.
       if (this.active) this.start()
     }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {})
@@ -164,6 +200,8 @@ export class RallyAudio {
     this.motor = loop(this.engines[this.carId], 'lowpass', 730, 0, .25)
     this.intake = loop(this.noise, 'bandpass', 400, 1.4, .81)
     this.wind = loop(this.noise, 'lowpass', 240, 0)
+    this.panel ??= panelBuffer(ctx)
+    this.rattle = loop(this.panel, 'lowpass', 2800, 0)
     this.grit = loop(this.stones, 'lowpass', 3100, 0)
     this.skid = loop(this.noise, 'bandpass', this.road[2], this.road[3], .92)
     this.spool = this.car.turbo ? loop(this.noise, 'bandpass', 900, 40) : null
@@ -179,6 +217,7 @@ export class RallyAudio {
   }
 
   stop() {
+    this.stopCall()
     if (!this.motor) return
     const t = this.ctx.currentTime
     ramp(this.bus.gain, 0, t, .018)
@@ -186,6 +225,50 @@ export class RallyAudio {
     this.voices[0].onended = () => bus.disconnect()
     for (const src of this.voices) src.stop(t + .14)
     this.motor = this.voices = null
+  }
+
+  call({ grade, dir }) {
+    if (!this.motor || !this.volume || !grades[grade - 1]) return
+    this.stopCall()
+    const t = this.ctx.currentTime
+    const release = () => {
+      this.radio = null
+      ramp(this.bus.gain, 1, this.ctx.currentTime, .08)
+    }
+    if (this.calls) {
+      const source = this.ctx.createBufferSource()
+      source.buffer = this.calls
+      source.connect(this.master)
+      const index = (grade - 1) * 2 + (dir > 0 ? 1 : 0)
+      source.onended = release
+      source.start(t, index * 1.2, 1.2)
+      this.radio = source
+    } else {
+      const voice = globalThis.speechSynthesis?.getVoices().find(v => v.localService && v.lang.startsWith('en'))
+      if (!voice) return
+      const speech = new SpeechSynthesisUtterance(grades[grade - 1] + (dir > 0 ? ' right' : ' left'))
+      speech.voice = voice
+      speech.volume = this.volume
+      speech.rate = 1.08
+      speech.onend = speech.onerror = release
+      this.radio = speech
+      speechSynthesis.speak(speech)
+    }
+    // Lower engine and road noise while preserving warnings and other cues.
+    ramp(this.bus.gain, .5, t, .025)
+  }
+
+  stopCall() {
+    if (!this.radio) return
+    if (this.radio.stop) {
+      this.radio.onended = null
+      this.radio.stop()
+    } else {
+      this.radio.onend = this.radio.onerror = null
+      speechSynthesis.cancel()
+    }
+    this.radio = null
+    ramp(this.bus.gain, 1, this.ctx.currentTime, .08)
   }
 
   update(dt, data) {
@@ -239,6 +322,9 @@ export class RallyAudio {
 
     ramp(this.wind.freq, 180 + fast * 605, t)
     ramp(this.wind.level, moving * (.04 + fast * this.road[0] + .1 * rough), t)
+    const shake = clamp((speed * 3.6 - 100) / 65)
+    ramp(this.rattle.rate, .86 + shake * .72, t)
+    ramp(this.rattle.level, Math.sqrt(shake) * (.26 + rough * .11), t)
     ramp(this.grit.rate, .62 + fast * .7, t)
     ramp(this.grit.level, moving * (this.road[1] * (.5 + fast) + .26 * rough + .16 * slide), t)
     const slip = clamp(slide + .1 * clamp(data.brake))
@@ -301,6 +387,48 @@ export class RallyAudio {
         this.note(t, 118, .4, .20, 32)
         this.burst(t, 235, .55, .75, .65, 74)
         this.burst(t, 2800, .25, .36, .7, 980)
+        break
+      case 'nitro':
+        this.burst(t, 470, 1.45, .54, 1, 4200)
+        this.note(t, 170, .45, .11, 760)
+        break
+      case 'rocketWait':
+        this.burst(t, 2100, .58, .44, .8, 360)
+        this.note(t, 640, .32, .1, 135)
+        break
+      case 'mineWait':
+        this.note(t, 240, .14, .22, 80)
+        this.note(t+.12, 760, .15, .12)
+        break
+      case 'machineGun':
+        for (let i = 0; i < 5; i++) {
+          const shot = t + i * .074
+          this.burst(shot, 2400, .11, .51, .8, 480)
+          this.note(shot, 154 + random() * 14, .16, .22, 52)
+        }
+        break
+      case 'incoming':
+        for(let i=0;i<3;i++)this.note(t+i*.21, 760, .14, .14, 990)
+        break
+      case 'shield':
+      case 'blocked':
+      case 'deflected':
+        this.note(t, 290, .31, .16, 580)
+        this.note(t+.07, 582, .42, .13, 1164)
+        break
+      case 'hit':
+      case 'wreck':
+        this.burst(t, 520, .76, .86, .58, 55)
+        this.note(t, 100, .8, .36, 32)
+        break
+      case 'directHit':
+        this.note(t, 440, .11, .14, 660)
+        break
+      case 'kos':
+      case 'pickups':
+        this.note(t, 784, .23, .11)
+        this.note(t+.09, 1175, .32, .11)
+        if(name==='kos')this.note(t+.18, 1568, .34, .14)
         break
       case 'tick':
         this.note(t, 659, .29, .155)

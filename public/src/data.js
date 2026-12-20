@@ -15,7 +15,27 @@ export const cars = [
   {name:'Strada XR', color:'#ffbf00', stripe:'#151620', number:5, group:'S', score:944,
    type:'Group B special', drive:'AWD', power:485, torque:506, mass:1125, gears:6, top:226,
    accel:9.18, grip:1.09, balance:1.04, wheelbase:2.41,
-   blurb:'A five-cylinder turbo and a short wheelbase make the Strada quick and lively. Brake early to make the most of its power.'}
+   blurb:'A five-cylinder turbo and a short wheelbase make the Strada quick and lively. Brake early to make the most of its power.'},
+  {name:'Nomad 4X', color:'#ff6a14', stripe:'#122749', number:81, group:'A', score:807,
+   type:'Rally pickup', drive:'AWD', power:390, torque:526, mass:1645, gears:6, top:189,
+   accel:7.1, grip:1.115, balance:1.18, wheelbase:2.86,
+   blurb:'A long wheelbase and grippy tyres keep this V6 pickup steady on loose ground. Turn in early and let the torque pull you out.'},
+  {name:'Pulse R', color:'#00c9ad', stripe:'#ff3165', number:12, group:'B', score:723,
+   type:'Sprint hatch', drive:'FWD', power:248, torque:314, mass:909, gears:5, top:185,
+   accel:7.87, grip:1.06, balance:1.07, wheelbase:2.16,
+   blurb:'A tiny turbo triple powers the lightest car in the garage. Lift briefly to pivot through a hairpin, then feed in the throttle.'},
+  {name:'Dusk V8', color:'#7532cb', stripe:'#ffcb51', number:63, group:'A', score:861,
+   type:'Muscle fastback', drive:'RWD', power:449, torque:573, mass:1418, gears:6, top:230,
+   accel:8.29, grip:1.035, balance:.91, wheelbase:2.7,
+   blurb:'A big V8 and rear-wheel drive let you steer with the throttle. Use gentle inputs to carry a slide through sweeping bends.'},
+  {name:'Arrow S', color:'#b0f019', stripe:'#132341', number:99, group:'S', score:958,
+   type:'Rally prototype', drive:'AWD', power:456, torque:492, mass:1085, gears:7, top:218,
+   accel:9.47, grip:1.105, balance:1.1, wheelbase:2.50,
+   blurb:'A low body, seven close gears and a turbo four make this prototype quick out of slow corners. Brake in a straight line and aim for the apex.'},
+  {name:'Eclipse X', color:'#151124', stripe:'#ffc652', number:1, group:'S', score:999,
+   type:'V10 hypercar', drive:'AWD', power:850, torque:940, mass:1190, gears:8, top:310,
+   accel:13.2, grip:1.28, balance:1.22, wheelbase:2.724,
+   blurb:'The twin-turbo V10 puts its power through all four wheels. Use the extra grip to turn in, then open up all eight gears on the straight.'}
 ]
 export const paints = [
   {name:'Factory',color:null,cost:0}, {name:'Cobalt',color:'#0d4fff',cost:400},
@@ -39,7 +59,20 @@ export const stages = [
   {name:'Frost Pass',region:'Alpine foothills',surface:'Snow',light:'Twilight', level:'Hard',width:10.2,mu:0.76,
    gold:91,seed:934,rise:1.38,end:116,route:[
     [92,62,-34],[12,62,52],[34,76,47],[12,88,-89],[22,76,-35],[40,100,112],[48,98,-88],
-    [28,90,-46],[36,98,109],[14,56,-24],[48,84,-40],[30,64,44],[32,102,-85],[30,78,71],[18,74,22]]}
+    [28,90,-46],[36,98,109],[14,56,-24],[48,84,-40],[30,64,44],[32,102,-85],[30,78,71],[18,74,22]]},
+  {name:'Amber Vale',region:'Harvest valley',surface:'Gravel',light:'Morning',level:'Easy',width:11.8,mu:1.08,
+   gold:56,seed:618,rise:.82,end:148,route:[
+    [154,94,-42],[28,76,30],[22,94,52],[114,100,-70],[24,54,18],
+    [56,88,48],[16,72,-36],[20,92,-52],[98,80,32],[12,68,24]]},
+  {name:'Neon Port',region:'Container docks',surface:'Tarmac',light:'Night',level:'Medium',width:11,mu:1.19,
+   gold:83,seed:744,rise:.14,end:161,route:[
+    [176,90,90],[92,84,-90],[134,88,-90],[94,92,90],[21,56,35],[14,64,-35],
+    [114,144,152],[80,76,-58],[20,92,-94],[52,54,-40],[14,54,40],[92,96,88]]},
+  {name:'Basalt Run',region:'Volcanic highlands',surface:'Dirt',light:'Overcast',level:'Hard',width:10.4,mu:.93,
+   gold:104,seed:917,rise:1.62,end:104,route:[
+    [105,72,52],[16,68,-78],[46,115,130],[44,92,-94],[16,54,-36],[66,64,48],
+    [14,66,-64],[19,74,80],[44,130,-148],[57,58,36],[12,80,78],[28,71,-63],
+    [18,60,51],[66,108,-115],[16,76,68],[18,52,26],[24,100,-84],[28,62,46]]}
 ]
 for (const [id, stage] of stages.entries()) {
   stage.id = id

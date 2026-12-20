@@ -2,7 +2,9 @@
 // The browser only submits controls, never positions or claimed completion times.
 const randomInt = (min,max) => { const n=new Uint32Array(1); crypto.getRandomValues(n); return min + n[0] % (max-min) }
 import { cars, paints, stages, clamp } from './data.js'
-import { DT, makeTrack, spawn, step } from './physics.js'
+import { DT, makeTrack, spawn, step, resolveCollisions } from './physics.js'
+import {verify} from './license.js'
+import { resolveBattle } from './battle.js'
 
 export const LIMIT = 6
 const TICK = DT * 1000
@@ -30,7 +32,7 @@ function driverName(text,room,id) {
 
 function roomData(room) {
   const {code, host, stage, phase, startAt, endAt, round} = room
-  return {code, host, stage, phase, startAt, endAt, round, buffer:BUFFER,
+  return {code, host, stage, phase, startAt, endAt, round, battle:room.battle, buffer:BUFFER,
     players:room.peers.map(peer=>peer.member)}
 }
 
@@ -50,7 +52,7 @@ function broadcast(room,except=null) {
 function stopActivity(room) {
   clearInterval(room.loop)
   clearTimeout(room.loading)
-  room.track = room.loop = room.loading = room.packet = null
+  room.track = room.field = room.loop = room.loading = room.packet = null
 }
 
 function lobby(room,reason) {
@@ -60,7 +62,7 @@ function lobby(room,reason) {
   room.peers = connected(room)
   for (const p of room.peers) {
     Object.assign(p.member,{slot:0,ready:p.member.id === room.host,loaded:false,
-      time:null,rawTime:null,penalty:0,progress:0,dnf:false})
+      time:null,rawTime:null,penalty:0,progress:0,dnf:false,kos:0})
     p.sim = p.queue = null
   }
   broadcast(room)
@@ -77,13 +79,15 @@ function prepare(room) {
 
 function arm(room) {
   clearTimeout(room.loading)
-  room.track = makeTrack(room.stage)
+  room.track = makeTrack(room.stage,room.battle)
   for (const p of room.peers) {
-    p.sim = spawn(room.track,p.member.car,p.member.slot)
+    p.sim = spawn(room.track,p.member.car,p.member.slot,true)
+    p.sim.boostType=p.member.boost
     p.command = { gas:0, brake:0, steer:0, handbrake:false, assist:true, reset:false }
     p.queue = []
     p.ack = p.seq = p.lastInput = 0
   }
+  room.field=room.peers.map(p=>p.sim)
   room.phase = 'race'
   room.tick = room.sentTick = 0
   room.keys = Object.keys(room.peers[0].sim)
@@ -107,9 +111,10 @@ function acceptInput(p,m) {
   p.seq=m.seq
   const cmd = {tick,seq:m.seq,gas:clamp(m.gas,0,1),brake:clamp(m.brake,0,1),
     steer:clamp(m.steer,-1,1),handbrake:!!(m.flags & 1),assist:!!(m.flags & 2),
-    reset:!!(m.flags & 4)}
+    reset:!!(m.flags & 4),powers:(m.flags>>3)&(r.battle?3:1)}
   if (latest?.tick === tick) {
     cmd.reset ||= latest.reset
+    cmd.powers |= latest.powers
     q[q.length-1] = cmd
   } else q.push(cmd)
 }
@@ -129,6 +134,7 @@ function drive(p,r) {
   }
   step(r.track,p.sim,c)
   c.reset=false
+  c.powers=0
   const m=p.member
   m.progress=p.sim.dist
   m.penalty=p.sim.penalty
@@ -140,7 +146,7 @@ function drive(p,r) {
 }
 
 function snapshot(r) {
-  // Reuse a single buffer, < 1 KiB at six cars. Header and each actor are
+  // Reuse a single buffer. Header and each actor are
   // mirrored by Party._snapshot. The field order comes from shared spawn().
   const a=r.packet
   a[0]=r.round; a[1]=r.tick; a[2]=r.keys.length; a[3]=r.peers.length
@@ -179,6 +185,11 @@ function advance(r) {
   while (r.tick < stop) {
     ++r.tick
     for (const p of r.peers) if (running(p.member)) changed=drive(p,r) || changed
+    resolveCollisions(r.track,r.field)
+    if(r.battle){
+      resolveBattle(r.field)
+      for(const p of r.peers)p.member.kos=p.sim.kos
+    }
   }
   if (now >= r.endAt + BUFFER*TICK) {
     for (const p of r.peers) if (running(p.member)) p.member.dnf=true
@@ -191,7 +202,10 @@ function advance(r) {
 export function hostParties(wss,info) {
   const rooms=new Map()
 
-  function enter(p,m) {
+  function enter(p,m,authorized=false) {
+    p.owned=Array.isArray(m.owned)?m.owned:[0]
+    if(!authorized)p.owned=p.owned.filter(i=>i!==8)
+    if(!p.owned.includes(m.car))return fail(p.ws,'Choose a car from your garage.')
     const ws=p.ws
     if (!valid(m.car,cars) || !valid(m.paint,paints) || typeof m.name !== 'string')
       return fail(ws,'Choose a driver and a car first.')
@@ -201,7 +215,7 @@ export function hostParties(wss,info) {
       if (!valid(m.stage,stages)) return fail(ws,'Choose a valid stage.')
       let code
       do { code=String(randomInt(100000,1000000)) } while (rooms.has(code))
-      room={snapshotTicks:info.snapshotTicks,code,phase:'lobby',stage:m.stage,peers:[],host:1,nextId:1,round:0,startAt:0,endAt:0}
+      room={snapshotTicks:info.snapshotTicks,code,phase:'lobby',stage:m.stage,battle:m.battle===true,peers:[],host:1,nextId:1,round:0,startAt:0,endAt:0}
       rooms.set(code,room)
     } else {
       room=rooms.get(m.code)
@@ -211,8 +225,8 @@ export function hostParties(wss,info) {
     }
     p.room=room
     const id=room.nextId++
-    p.member={id,name:driverName(m.name,room,id),car:m.car,paint:m.paint,connected:true,
-      slot:0,ready:id===room.host,loaded:false,progress:0,rawTime:null,penalty:0,time:null,dnf:false}
+    p.member={id,boost:[1,4,32].includes(m.boost)?m.boost:1,name:driverName(m.name,room,id),car:m.car,paint:m.paint,connected:true,
+      slot:0,ready:id===room.host,loaded:false,progress:0,rawTime:null,penalty:0,time:null,dnf:false,kos:0}
     room.peers.push(p)
     const link=(info.lan || info.url) + '/?party=' + room.code
     send(ws,JSON.stringify({op:'welcome',id,link,room:roomData(room),at:clock(),t:m.t}))
@@ -222,7 +236,23 @@ export function hostParties(wss,info) {
   function command(p,m) {
     const ws=p.ws
     if (!p.room) {
+      if(p.pending){
+        if(m.op!=='answer'||p.checking)return
+        p.checking=true
+        verify(p.pending.proof,p.nonce,m.answer).then(ok=>{
+          if(ws.readyState!==1)return
+          if(!ok)return fail(ws,'Session expired. Sign in again.')
+          enter(p,p.pending,true)
+          p.pending=null
+        })
+        return
+      }
       if (m.op !== 'create' && m.op !== 'join') return fail(ws,'Create or join a party first.')
+      if(m.proof){
+        p.pending=m
+        p.nonce=crypto.randomUUID()
+        return send(ws,JSON.stringify({op:'challenge',nonce:p.nonce}))
+      }
       return enter(p,m)
     }
     const r=p.room, me=p.member, host=r.host===me.id
@@ -241,6 +271,7 @@ export function hostParties(wss,info) {
       return lobby(r,'A driver could not load the stage. Try again.')
     if (m.op === 'retire' && r.phase==='race' && m.round===r.round && running(me)) {
       me.dnf=true
+      p.sim.finished=1
       return refreshRace(r)
     }
     if (m.op === 'rematch' && r.phase==='results' && host) return lobby(r)
@@ -250,6 +281,12 @@ export function hostParties(wss,info) {
         (m.op==='start' && host && r.phase==='loading')) return
     if (r.phase !== 'lobby') return fail(ws,'Wait until the party returns to the lobby.')
     switch(m.op) {
+      case 'mode':
+        if(!host || typeof m.battle!=='boolean')return fail(ws,'Only the host can choose the race mode.')
+        if(m.battle===r.battle)return
+        r.battle=m.battle
+        for(const q of r.peers)q.member.ready=q===p
+        break
       case 'stage':
         if (!host || !valid(m.stage,stages)) return fail(ws,'Only the host can choose the stage.')
         if (m.stage===r.stage) return
@@ -260,6 +297,7 @@ export function hostParties(wss,info) {
         const {car,paint,name}=me
         if (typeof m.name === 'string') me.name=driverName(m.name,r,me.id)
         if (valid(m.car,cars) && me.car!==m.car) {
+          if(!p.owned.includes(m.car))return fail(ws,'Buy this car in My Garage first.')
           me.car=m.car
           me.ready=host
         }
@@ -285,6 +323,7 @@ export function hostParties(wss,info) {
     const r=p.room
     if (!r || !rooms.has(r.code) || !p.member.connected) return
     p.member.connected=false
+    if(p.sim)p.sim.finished=1
     if (p.member.time==null) p.member.dnf=true
     const remaining=connected(r)
     if (!remaining.length) {

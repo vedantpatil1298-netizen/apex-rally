@@ -1,13 +1,17 @@
 import * as T from '../vendor/three.js'
 import {cars,clamp} from './data.js'
 import {createCar} from './car.js'
+import {createCockpit} from './cockpit.js'
 import {landscape} from './scenery.js'
+import {BattleEffects} from './battle-fx.js'
 import {climates,sunVector,sky,canvasTexture,mesh} from './landscape.js'
 const {abs,max,min,cos,sin,PI,exp}=Math
 const ease=(a,b,k)=>a+(b-a)*k
 const wrap=x=>x-2*PI*Math.round(x/(2*PI))
+const roadShake=a=>a.jumpHeight?0:clamp((a.speed*3.6-100)/67,0,1)
 const disposeGroup=o=>{
   o.traverse(node=>{
+    if(node.isInstancedMesh)node.dispose()
     if(node.geometry)node.geometry.dispose()
     if(node.material){
       if(node.material.map)node.material.map.dispose()
@@ -112,6 +116,9 @@ class Workshop {
     this.car=createCar(id,paint)
     this.scene.add(this.car.root)
   }
+  hitNumber(xNDC,yNDC){
+    return this.car.hitNumber(this.g.camera,xNDC,yNDC)
+  }
   draw(){
     const {camera:cam,renderer}=this.g
     const radius=7.02
@@ -138,7 +145,7 @@ class Dust {
     this.alpha=new T.BufferAttribute(new Float32Array(count),1).setUsage(T.DynamicDrawUsage)
     g.setAttribute('position',this.pos);g.setAttribute('extent',this.size);g.setAttribute('opacity',this.alpha)
     const m=new T.ShaderMaterial({
-      uniforms:{tint:{value:new T.Color(['#e3bc90','#cfd8df','#ffbc70','#e9efff'][id])},scale:{value:720}},
+      uniforms:{tint:{value:new T.Color(['#e3bc90','#cfd8df','#ffbc70','#e9efff','#eed299','#aeccf7','#94888a'][id])},scale:{value:720}},
       transparent:true,depthWrite:false,
       vertexShader:`attribute float extent,opacity; varying float a;uniform float scale;
       void main(){vec4 mv=modelViewMatrix*vec4(position,1.);
@@ -163,7 +170,7 @@ class Dust {
   emit(a){
     const v=abs(a.speed)
     if(v<3)return
-    const s=this.id===1?max(a.offroad,a.skid*.55):.43+a.offroad*.41+a.skid*.28
+    const s=this.id===1||this.id===5?max(a.offroad,a.skid*.55):.43+a.offroad*.41+a.skid*.28
     if(s<.08)return
     for(let j=-1;j<=1;j+=2){
       const i=this.free
@@ -202,7 +209,7 @@ class Marks {
     this.has=false
   }
   update(a){
-    if((a.skid<.26 && a.brake<.58)||a.speed<3){this.has=false;return}
+    if(a.jumpHeight || (a.skid<.26 && a.brake<.58)||a.speed<3){this.has=false;return}
     const dx=cos(a.heading),dz=sin(a.heading)
     const x=a.x-dz*1.28,z=a.z+dx*1.28,y=a.y+.024-sin(a.pitch-a.bodyPitch)*1.28
     const p=this.prev
@@ -242,6 +249,7 @@ class Stage {
     sh.normalBias=.025;sh.bias=-.00028;sh.radius=1.4
     scene.add(this.sun,this.sun.target)
     this.car=createCar(a.car,paint)
+    this.paint=paint
     scene.add(this.car.root)
     this.racers=new Map()
     for(const r of rivals){
@@ -257,8 +265,10 @@ class Stage {
     this.point=new T.Vector3();this.road={}
     this.dust=new Dust(scene,this.id)
     this.marks=new Marks(scene)
+    this.boostFov=0
+    if(t.battle)this.effects=new BattleEffects(scene,t,a,rivals)
     this.timer=0
-    if(this.id===3){
+    if(this.id===3 || this.id===5){
       // A wide driving light follows the actual pitch of the car. On low
       // power, use a single projected pool of light to keep shading inexpensive.
       this.light=new T.SpotLight('#fffae9',335,41,.48,.73,1.16)
@@ -275,13 +285,15 @@ class Stage {
     }
   }
   place(car,a,dt){
-    car.root.position.set(a.x,a.y+.015,a.z)
-    
+    car.root.position.set(a.x,a.y+a.jumpHeight+.015,a.z)
     const grade=a.pitch-a.bodyPitch,bank=a.roll-a.bodyRoll
     this.t.at(a.dist,this.road)
     const theta=a.heading-this.road.h
     car.root.rotation.set(grade*cos(theta)+bank*sin(theta),-a.heading,bank*cos(theta)-grade*sin(theta),'YXZ')
-    car.update(dt,a.speed,a.steer,a.brake,a.bodyPitch,a.bodyRoll,a.heave)
+    car.setAirHeight(a.jumpHeight,a.jumpHeight?Math.atan(this.road.g)-grade:0)
+    const vibration=roadShake(a)
+    const shake=sin(a.time*66)*vibration
+    car.update(dt,a.speed,a.steer,a.brake,a.bodyPitch,a.bodyRoll+shake*.007,a.heave+shake*.014)
   }
   draw(a,dt,view=0,rivals=[],lookBack=false){
     const {camera:cam,renderer,level}=this.g
@@ -295,12 +307,19 @@ class Stage {
     this.sun.target.position.set(snap(this.road.x),snap(this.road.y),snap(this.road.z))
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.beam,81)
     this.place(this.car,a,dt)
-    this.car.root.visible=view!==2 || lookBack
+    const driver=view===3&&!lookBack
+    const close=driver || view===2&&!lookBack
+    this.car.root.visible=!a.wreck && !close
+    if(driver && !this.cockpit){
+      this.scene.add(cam)
+      this.cockpit=createCockpit(cam,a.car,this.paint)
+    }
+    if(this.cockpit)this.cockpit.root.visible=driver && !a.wreck
     if(this.lamp){
       this.lamp.visible=level===0
       this.light.visible=level>0
       const x=sin(a.heading),z=-cos(a.heading)
-      this.light.position.set(a.x+x*1.92,a.y+.872+a.pitch*1.92,a.z+z*1.92)
+      this.light.position.set(a.x+x*1.92,a.y+a.jumpHeight+.872+a.pitch*1.92,a.z+z*1.92)
       this.light.target.position.set(a.x+x*13,a.y+a.pitch*13-.33,a.z+z*13)
       this.t.at(a.dist+9,this.road)
       this.lamp.position.set(a.x+sin(a.heading)*11,this.road.y+.38,a.z-cos(a.heading)*11)
@@ -309,10 +328,13 @@ class Stage {
     for(const car of this.racers.values())car.root.visible=false
     this.timer-=dt
     const emit=this.timer<=0&&dt>0
-    if(emit){this.timer=level===0?.054:.023;this.dust.emit(a)}
+    if(emit){
+      this.timer=level===0?.054:.023
+      if(!a.jumpHeight)this.dust.emit(a)
+    }
     for(const r of rivals){
       const state=r.state,other=this.racers.get(r.id)
-      if(!other || !state || state.finished)continue
+      if(!other || !state || state.finished || state.wreck)continue
       const d=state.dist-a.dist
       if(abs(d)>[116,175,228][level])continue
       if(abs(d)<4.4 && abs(state.offset-a.offset)<1.72 || (d<0&&d>-8 && abs(state.offset-a.offset)<1.56))continue
@@ -325,24 +347,31 @@ class Stage {
       if(masked)continue
       other.root.visible=true
       this.place(other,state,dt)
-      if(emit&&!r.ghost && d>-5&&d<46)this.dust.emit(state)
+      if(emit && !r.ghost && !state.jumpHeight && d>-5&&d<46)this.dust.emit(state)
     }
     this.dust.update(dt,renderer.domElement.height)
     this.marks.update(a)
+    this.effects?.draw(a,this.car,rivals,this.racers)
     const v=max(0,a.speed)
     const velHeading=a.heading+Math.atan2(a.side,max(v,8))*.62
     const diff=wrap(velHeading-this.camHeading)
     this.camHeading+=diff*(1-exp(-dt*7.7))
     this.camGrade=ease(this.camGrade,a.pitch-a.bodyPitch,1-exp(-dt*9))
-    const close=view===2&&!lookBack,wide=view===1
+    const wide=view===1
     const heading=(close?a.heading:this.camHeading)+(lookBack?PI:0)
     const sx=sin(heading),sz=-cos(heading),portrait=cam.aspect<1.08
-    const back=close?-.95:(wide?8.8:6.64)+(portrait?1.55:0)+min(v*.012,.64)
-    const bump=a.heave*.48+sin(a.time*83)*a.impact*.057
-    const up=close?1.36:wide?3.74:2.67
+    const back=driver?.1:close?-.95:(wide?8.8:6.64)+(portrait?1.55:0)+min(v*.012,.64)
+    // Tie the camera's vibration to the simulation clock, independent of FPS.
+    const vibration=roadShake(a)
+    const rattle=vibration*(.67*sin(a.time*54)+.33*sin(a.time*75))
+    const landing=sin(a.time*39)*a.landing
+    const bump=a.heave*.48+sin(a.time*83)*a.impact*.057+rattle*.047+landing*.079
+    const up=driver?1.24:close?1.36:wide?3.74:2.67
     this.t.at(a.dist+(lookBack?back:-back),this.road)
     const ground=max(a.y-this.camGrade*back*(lookBack?-1:1),this.road.y-.52)
-    cam.position.set(a.x-sx*back,ground+up+bump,a.z-sz*back)
+    const across=(driver?-.29:0)+vibration*sin(a.time*45)*.022
+    const lift=a.jumpHeight*(close?1:.76)
+    cam.position.set(a.x-sx*back-sz*across,ground+up+bump+lift,a.z-sz*back+sx*across)
     // Slide the boom back toward the road at the edge of the course.
     // This keeps the camera inside the roadside trees and timing pylons.
     const lateral=(cam.position.x-this.road.x)*this.road.cos+(cam.position.z-this.road.z)*this.road.sin
@@ -351,19 +380,23 @@ class Stage {
     const dx=this.road.cos*shift,dz=this.road.sin*shift
     cam.position.x+=dx;cam.position.z+=dz
     this.t.at(a.dist+(lookBack?-14:14),this.road)
-    const grade=clamp((this.road.y-a.y)/14,-.15,.15)
-    const angle=close?.049:wide?.217:.173
-    const tilt=angle-grade*.78-this.camGrade*.22*(lookBack?-1:1)
+    const grade=clamp((this.road.y-a.y-lift)/14,-.205,.15)
+    const angle=driver?.068:close?.049:wide?.217:.173
+    const tilt=angle-grade*.78-this.camGrade*.22*(lookBack?-1:1)+rattle*.003+landing*.005
     const center=18/max(back+1,1)
     this.point.set(cam.position.x+sx*18-dx*center,cam.position.y-tilt*18,cam.position.z+sz*18-dz*center)
     cam.lookAt(this.point)
-    cam.rotateZ(clamp(a.roll*.24,-.034,.034))
-    cam.fov=(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0)
+    cam.rotateZ(clamp(a.roll*(driver?.57:.24),-.058,.058)+vibration*sin(a.time*52)*.003)
+    this.boostFov=ease(this.boostFov,a.nitro>0?6:0,1-exp(-dt*6))
+    cam.fov=(driver?portrait?85:73:(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0))+this.boostFov
     cam.updateProjectionMatrix()
+    if(driver)this.cockpit.update(a)
     renderer.render(this.scene,cam)
   }
   finish(a){
     const {camera,renderer}=this.g
+    if(this.cockpit)this.cockpit.root.visible=false
+    if(this.effects)this.effects.root.visible=false
     const t=this.t
     this.car.root.visible=true
     this.place(this.car,a,0)
@@ -388,6 +421,8 @@ class Stage {
     return true
   }
   dispose(){
+    this.cockpit?.dispose()
+    this.g.camera.removeFromParent()
     this.scenery.dispose()
     this.car.root.removeFromParent();this.car.dispose()
     for(const car of this.racers.values()){car.root.removeFromParent();car.dispose()}

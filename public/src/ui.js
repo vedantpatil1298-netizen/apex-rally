@@ -1,5 +1,12 @@
 import {cars,paints,stages,km,timeText} from './data.js'
+import {prices} from './profiles.js'
+import {powers,boosts} from './battle.js'
 const paths={
+ battle:'<path d="M13.5 1 2 14h7l-1 9L22 9h-9z"/>',
+ nitro:'<path d="M2 15 12 5l10 10M2 22l10-10 10 10" fill="none" stroke="currentColor" stroke-width="3.2"/>',
+ rocket:'<path fill-rule="evenodd" d="M8 10C11 4 17 2 22 2c0 5-2 11-8 14l-6-6Zm6-2a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM7 9l-5 1 5-5 5-.8Zm8 8-1 5 5-5 .8-5ZM6 12l6 6-2 2-6-6zm-3 4 5 5-7 2z"/>',
+ shield:'<path fill-rule="evenodd" d="M12 1 22 5v6c0 5-4 9-10 12C6 20 2 16 2 11V5zm0 3L5 7v4c0 3.4 3 6.9 7 9V4z"/>',
+ mine:'<path d="M10.5 1h3v5h-3zm-8 5L5 4l3 4-2 2zm19 0L19 4l-3 4 2 2zM1 18a11 11 0 0 1 22 0zM1 19h22v3H1z"/>',
  play:'<path d="M5 3.2c0-1.1 1-1.6 1.97-1.04L22 10.88c.91.51.91 1.73 0 2.28l-15.03 8.7C6 22.41 5 21.8 5 20.78z"/>',
  team:'<circle cx="9.1" cy="7.5" r="4.68"/><path d="M.5 21v-1.9c0-3.27 3.73-5.52 8.6-5.52 4.79 0 8.5 2.25 8.5 5.52V21zM14.6 3.8c3.4-1.9 7.3.3 7.3 3.9 0 3.6-4.2 5.73-7.22 3.68a6.9 6.9 0 0 0-.08-7.58zm1 9.9c4.2-.15 8 2.07 8 5.3v2h-4.15v-2.09c0-2.28-1.61-4.08-3.85-5.21Z"/>',
  garage:'<path d="M1 7 12 1 23 7v15h-3V9H4v13H1zM5 10h14v1H5zm1.8 3h10.4l1.8 5v4h-2.8v-2H7.8v2H5v-4zm1.45 1.2-1 2.8h9.5l-1-2.8zM7 18v1h2v-1zm8 0v1h2v-1z" fill-rule="evenodd"/>',
@@ -46,7 +53,9 @@ export const money=n=>`<span class="money"><i>CR</i> ${n.toLocaleString('en-US')
 export const header=(label,action='back',trail='')=>`<header>${square(action,'back','Back')}<h2>${label}</h2>${trail}</header>`
 export const modal=(title,body,close='close')=>`<div class="veil"><section role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h2>${title}</h2>${square(close,'close','Close')}</header>${body}</section></div>`
 export const controls=()=>`<div class="keylist">${[['Accelerate','W','↑'],['Brake / hold to reverse','S','↓'],['Steer','A D','← →'],['Handbrake','Space'],['Recover (+2 s)','R'],['Change camera','C'],['Look back','B'],['Pause / menu','Esc'],['Mute','M']].map(([label,...keys])=>`<div>${label}<span>${keys.map(k=>`<kbd>${k}</kbd>`).join(' / ')}</span></div>`).join('')}</div>
-  <p>Touch buttons appear on phones. On a gamepad, use the left stick, triggers and A for the handbrake.</p>
+  <p>On a gamepad, use the left stick, triggers and A for the handbrake. On phones, use the on-screen buttons.</p>
+  <small>Battle Rally</small>
+  ${powerGuide()}
   <p>Turn 1 is tight and 6 is a fast sweep. A red brake alert shows the suggested entry speed. Accelerate as the road opens up.</p>`
 
 export const helmet=()=>`<svg class="helmet" viewBox="0 0 64 64" aria-hidden="true">
@@ -66,7 +75,7 @@ const logo= `<h1 class="logo" aria-label="Vedant's Rally Game">
   <text x="5" y="143" font-size="57" textLength="324" lengthAdjust="spacingAndGlyphs" fill="var(--gold)">RALLY GAME</text>
  </g>
 </svg></h1>`
-export const mainMenu=[['play','Play','play'],['party','Multiplayer','team'],['garage','My Garage','garage'],['stages','Stages','road'],['records','Records','trophy'],['settings','Settings','gear']]
+export const mainMenu=[['play','Play','play'],['battle','Battle Rally','battle'],['party','Multiplayer','team'],['garage','My Garage','garage'],['stages','Stages','road'],['records','Records','trophy'],['settings','Settings','gear']]
 export const level=xp=>Math.floor(xp/600)+1
 export const fullscreen=()=>document.fullscreenElement?'exit':'full'
 export function home(p){
@@ -97,7 +106,7 @@ export function home(p){
 export function stageSelect(p,chosen){
   const s=stages[chosen],best=p.best[chosen]
   return `<div class="page catalog">
-    ${header('Stages','back',`<span class="pageCount">${pad(chosen+1)} <em>/ 04</em></span>`)}
+    ${header('Stages','back',catalogNav('course',chosen,stages.length))}
     <div class="catalogBody">
       <div class="stageChoices">${stages.map((d,i)=>`<button data-do="course:${i}" aria-pressed="${i===chosen}">${thumb(i)}<b>${pad(i+1)}</b><div><small>${d.region}</small><strong>${d.name}</strong><span>${d.surface} · ${km(d.length)}</span></div></button>`).join('')}</div>
       <div class="infoPanel"><div><small>${s.level} · ${s.light}</small><h3>${s.name}</h3></div><div class="stats">
@@ -117,25 +126,27 @@ export function garage(p){
     <footer>
       ${btn('cars','Change car','car')}
       ${btn('paint','Customize','paint')}
-      ${btn('stages','Stages','road')}
+      ${btn('boosts','Powers','nitro')}
       ${btn('play','Drive','play','primary')}
     </footer>
   </div>`
 }
 export function carSelect(p,choice,photos){
   const car=cars[choice]
+  const stock=p.admin?cars:cars.slice(0,8)
+  const owned=p.admin||p.owned.includes(choice),cost=prices[choice]??0
   const performance=[[car.top/23,'Top speed'],[car.accel,'Acceleration'],[(car.grip-.72)*25,'Grip'],[car.balance*8,'Handling']]
   return `<div class="page catalog vehicles">
-    ${header('Change car','back',`<span class="pageCount">${pad(choice+1)} <em>/ 04</em></span>`)}
+    ${header('Change car','back',catalogNav('model',choice,stock.length))}
     <div class="catalogBody">
-    <div class="stageChoices">${cars.map((c,i)=>`<button data-do="model:${i}" style="--car:${paints[p.paints[i]]?.color||c.color}" aria-pressed="${i===choice}"><b>${pad(i+1)}</b><img src="${photos[i]}" alt="${c.name}"><div>${badge(c)}<strong>${c.name}</strong></div></button>`).join('')}</div>
+    <div class="stageChoices">${stock.map((c,i)=>`<button data-do="model:${i}" style="--car:${paints[p.paints[i]]?.color||c.color}" aria-pressed="${i===choice}"><b>${p.admin||p.owned.includes(i)?'OWNED':prices[i]+' CR'}</b><img src="${photos[i]}" alt="${c.name}"><div>${badge(c)}<strong>${c.name}</strong></div></button>`).join('')}</div>
     <div class="specs">
       <div class="bars">${performance.map(([n,label])=>`<div>${label}<span>${Array.from({length:10},(_,i)=>`<i class="${i<Math.round(n)-1?'on':i<Math.round(n)?'last':''}"></i>`).join('')}</span></div>`).join('')}</div>
       <div class="specText"><small>${car.type} · ${car.drive}</small><h3>${car.name}</h3><p>${car.blurb}</p>
         <div class="stats">${[[car.top+' km/h','Top speed'],[car.power+' hp','Power'],[car.torque+' Nm','Torque'],[car.mass+' kg','Weight'],[car.gears,'Gears']].map(([v,k])=>`<span><b>${v}</b>${k}</span>`).join('')}</div>
       </div>
     </div></div>
-    <footer>${btn('back','Back','back')}<div class="spacer"></div>${btn('selectCar','Select car','check','primary')}</footer>
+    <footer>${btn('back','Back','back')}<div class="spacer"></div>${money(p.credits)}${btn('selectCar',owned?'Select car':'Buy for '+cost+' CR',owned?'check':'lock','primary',!owned&&p.credits<cost)}</footer>
   </div>`
 }
 export function customize(p,choice){
@@ -149,14 +160,14 @@ export function customize(p,choice){
     </footer>
   </div>`
 }
-export function records(p){
-  return `<div class="page records">${header('Records')}
+export function records(p,showBattles=false){
+  return `<div class="page records">${header('Records', 'back', `<div class="recordTabs">${btn('records','Classic','',showBattles?'minor':'primary')}${btn('battleRecords','Battle Rally','battle',showBattles?'primary':'minor')}</div>`)}
     <div class="catalogBody">
       <div class="infoPanel"><div><small>Driver history</small><h3>${esc(p.name)}</h3></div><div class="stats">
       ${[[p.runs,'Finishes'],[p.gold,'Gold medals'],[p.wins,'Party wins'],[Math.round(p.speed*3.6)+' km/h','Top speed']].map(([v,k])=>`<span><b>${v}</b>${k}</span>`).join('')}</div></div>
       ${stages.map((d,i)=>{
-        const b=p.best[i]
-        return `<button class="recordRow" data-do="record:${i}">${thumb(i)}<div><strong>${d.name}</strong><span>${b?cars[b.car].name:d.surface+' · '+km(d.length)}</span></div><div class="target"><small>Gold target</small>${timeText(d.gold)}</div><div><small>Best time</small>${b?.time<=d.gold?icon('trophy'):''}${timeText(b?.time)}</div>${icon('play')}</button>`
+        const b=(showBattles?p.battleBest:p.best)[i]
+        return `<button class="recordRow" data-do="${showBattles?'battleRecord':'record'}:${i}">${thumb(i)}<div><strong>${d.name}</strong><span>${b?cars[b.car].name:d.surface+' · '+km(d.length)}</span></div><div class="target"><small>Gold target</small>${timeText(d.gold)}</div><div><small>Best time</small>${b?.time<=d.gold?icon('trophy'):''}${timeText(b?.time)}</div>${icon('play')}</button>`
       }).join('')}
     </div>
     <footer>${btn('back','Back','back')}<div class="spacer"></div><p>Records are saved in this browser.</p></footer>
@@ -164,12 +175,42 @@ export function records(p){
 }
 
 const nameInput=p=>`<label class="textInput">Driver name<input id="name" maxlength="16" autocomplete="off" placeholder="Driver" value="${esc(p.name)}"></label>`
-export const profile=p=>modal('Driver profile',`<div class="formRow"><span>Level ${level(p.xp)}</span>${p.xp%600} / 600 XP</div>${nameInput(p)}<p>Earn credits and XP by finishing stages. Unlock new paint colours in My Garage.</p>${btn('saveName','Save','check','primary')}`)
+export const profile=(p,drivers,key)=>modal('Driver profiles',`
+  <div class="formRow"><span>${esc(p.name)} · Level ${level(p.xp)}</span>${money(p.credits)}</div>
+  <p>Each driver keeps their own credits, garage and records in this browser.</p>
+  <label class="formRow">Switch driver<select id="driverSlot">${drivers.map(d=>`<option value="${d.key}" ${d.key===key?'selected':''}>${esc(d.name)} · LV. ${level(d.xp)}</option>`).join('')}</select></label>
+  ${btn('switchDriver','Switch driver','team','minor')}
+  <label class="textInput">New driver name<input id="newDriver" maxlength="16" autocomplete="off" placeholder="Choose a name"></label>
+  ${btn('newDriver','Create profile','plus','primary')}
+  <label class="textInput">Rename current driver<input id="name" maxlength="16" autocomplete="off" value="${esc(p.name)}"></label>
+  ${btn('saveName','Save name','check','minor')}`)
+export const boostList=p=>modal('Garage powers',`
+  <p>Equip one power. Press Q, LB or tap the boost button to use it. Drifting recharges it faster.</p>
+  ${boosts.map(b=>`<div class="boostRow"><span>${icon(b.icon)} <b>${b.name}</b><small>${b.tip}</small></span>
+    ${btn('equip:'+b.id,p.boost===b.id?'Equipped':p.admin||p.boosts.includes(b.id)?'Equip':b.cost+' CR','',p.boost===b.id?'minor':'primary',p.boost===b.id||(!p.admin&&!p.boosts.includes(b.id)&&p.credits<b.cost))}
+  </div>`).join('')}`)
 const setting=(key,name,value,choices)=>`<label class="formRow">${name}<select data-opt="${key}">${choices.map(([v,title])=>`<option ${v===value?'selected':''} value="${v}">${title}</option>`).join('')}</select></label>`
+function catalogNav(action,i,n){
+  const label=action==='course'?'stage':'car'
+  return `<div class="catalogNav">${square(action+':'+((i+n-1)%n),'back','Previous '+label)}
+    <span class="pageCount">${pad(i+1)} <em>/ ${pad(n)}</em></span>
+    ${square(action+':'+((i+1)%n),'chev','Next '+label)}</div>`
+}
+const powerGuide=()=>`<div class="powerGuide"><div class="guideHead"><span>Power</span><span>Key</span><span>Pad</span></div>${powers.map(p=>`<div class="${p.icon}">${icon(p.icon)}
+  <span><b>${p.name}</b> ${p.tip}</span><kbd>${p.key}</kbd><em>${p.pad}</em></div>`).join('')}</div>`
+export const battleForm=p=>modal('Battle Rally',`
+  <p>Two hits wreck a car. It rejoins with a shield and fresh nitro. Fastest time wins.</p>
+  ${powerGuide()}
+  <p>Drift to recharge twice as fast. Collect floating loot boxes for a weapon and a 3-second boost recharge.</p>
+  ${setting('stage','Stage',p.stage,stages.map((s,i)=>[i,s.name]))}
+  ${setting('car','Car',p.car,cars.flatMap((c,i)=>p.admin||p.owned.includes(i)?[[i,c.name]]:[]))}
+  ${btn('battleSolo','Race against bots','play','primary')}
+  ${btn('battleParty','Create battle party','invite','minor')}
+  <p class="error" id="partyError" role="alert"></p>`)
 const toggle=(key,name,value)=>`<label class="formRow">${name}<input type="checkbox" data-opt="${key}" ${value?'checked':''}></label>`
 export const settings=(p,racing=false)=>modal('Settings',`
   ${setting('quality','Graphics',p.quality,[['auto','Auto'],['high','High'],['medium','Balanced'],['low','Low power']])}
-  ${setting('view','Camera',p.view,[[0,'Chase'],[1,'Wide chase'],[2,'Bumper']])}
+  ${setting('view','Camera',p.view,[[0,'Chase'],[1,'Wide chase'],[2,'Bumper'],[3,'Cockpit']])}
   <label class="formRow">Volume<input data-opt="volume" type="range" min="0" step=".01" max="1" value="${p.muted?0:p.volume}"></label>
   ${toggle('assist','Stability assist',p.assist)}
   ${toggle('voice','Spoken pace notes',p.voice)}
@@ -186,7 +227,7 @@ export const partyForm=(p,code='')=>modal(code?'Join party':'Multiplayer',`
   ${btn('join','Join party','team',code?'primary':'minor')}
   <p class="error" id="partyError" role="alert"></p>`)
 const cycle=(what,name,active,ico)=>`<div class="cycle">${active?square(what+':-1','back','Previous '+what):''}${icon(ico)}<strong>${name}</strong>${active?square(what+':1','chev','Next '+what):''}</div>`
-export function lobby(p,qr){
+export function lobby(p,qr,canChangeCar=true){
   const {room:r,me,host,canStart}=p
   const s=stages[r.stage]
   const ready=r.players.filter(m=>m.ready).length
@@ -205,9 +246,13 @@ export function lobby(p,qr){
     </div>
     <div class="setup">
       <div class="partyTrack">${thumb(s.id)}<span>${s.surface} · ${km(s.length)}</span></div>
+      <div class="modeSwitch" role="group" aria-label="Race mode">
+        <button data-do="classicMode" aria-pressed="${!r.battle}" ${host?'':'disabled'}>${icon('flag')}Classic</button>
+        <button data-do="battleMode" aria-pressed="${r.battle}" ${host?'':'disabled'}>${icon('battle')}Battle Rally</button>
+      </div>
       ${cycle('stage',s.name,host,'road')}
-      ${cycle('car',cars[me.car].name,true,'car')}
-      <p>${host?'You choose the stage.':'The host chooses the stage.'} Race side by side without contact. Fastest time wins.</p>
+      ${cycle('car',cars[me.car].name,canChangeCar,'car')}
+      <p>${r.battle?'Collect loot boxes for weapons. Two hits wreck a car.':'Race with contact and garage powers.'} Fastest time wins.</p>
     </div></div>
     <footer>${btn('leave','Leave party','back')}<div class="spacer"></div>
     <p>${r.players.length===1?'Waiting for another driver':ready+' of '+r.players.length+' ready'}</p>
@@ -219,23 +264,24 @@ export function results(run,p,stats){
   const party=run.party
   const finished=party?.room.phase==='results'
   const dnf=party?.me.dnf
-  const pos=party?party.standings.findIndex(m=>m.id===party.id)+1:1
+  const pos=party?party.standings.findIndex(m=>m.id===party.id)+1:run.place
   const t=run.track.cfg
   const time=party?party.me.time:run.a.time+run.a.penalty
   return `<div class="page results">
     <div class="score">
-     <small>${t.name} · ${km(t.length)} · ${cars[run.a.car].name}</small>
-     <h2>${dnf?'Retired':party?(finished?pos===1?'Victory':['','1st place','2nd place','3rd place','4th place','5th place','6th place'][pos]:'Finished'):stats.pb?'Personal best':'Stage complete'}</h2>
+     <small>${run.battle?'Battle Rally · ':''}${t.name} · ${km(t.length)} · ${cars[run.a.car].name}</small>
+     <h2>${dnf?'Retired':party&&!finished?'Finished':party||run.battle?['','Victory','2nd place','3rd place','4th place','5th place','6th place'][pos]:stats.pb?'Personal best':'Stage complete'}</h2>
      ${dnf?'':`<h3>${timeText(time)}</h3>
      <p>${stats.medal} medal · ${Math.round(run.peak*3.6)} km/h top speed${run.a.penalty?' · +'+run.a.penalty+' s recovery':''}</p>
+     ${run.battle?`<div class="battleScore">${icon('rocket')}${run.a.kos} KO${run.a.kos===1?'':'s'} ${icon('battle')}${run.a.pickups} crates · +${stats.bonus} CR</div>`:''}
      <div class="rewards">+ ${money(stats.credits)}<b>+ ${stats.xp} XP</b></div>`}
     </div>
     ${party?`<div class="rankings"><small>${finished?'Final standings':'Live standings'}</small><div id="standings">${standings(party)}</div>
       ${finished?'':'<p id="timeout"></p>'}</div>`:
     `<div class="rankings"><small>Stage times</small>
-    <div class="row"><span>Personal best</span><b>${timeText(p.best[t.id]?.time)}</b></div>
+    <div class="row"><span>${run.battle?'Battle best':'Personal best'}</span><b>${timeText((run.battle?p.battleBest:p.best)[t.id]?.time)}</b></div>
     <div class="row"><span>Gold target</span><b>${timeText(t.gold)}</b></div>
-    ${run.rivals[0]&&!run.rivals[0].ghost?`<div class="row"><span>${run.rivals[0].name}</span><b>${run.rivals[0].state.finished?timeText(run.rivals[0].state.time):'Beaten'}</b></div>`:''}
+    ${run.rivals.filter(r=>!r.ghost).map(r=>`<div class="row"><span>${esc(r.name)}</span><b>${r.state.finished?timeText(r.state.time):'Behind'}</b></div>`).join('')}
     ${run.splits.map((s,i)=>`<div class="row"><span>Split ${i+1}</span><b>${timeText(s)}</b></div>`).join('')}</div>`}
     <footer>${btn(party?'leave':'home',party?'Leave party':'Main menu','back')}<div class="spacer"></div>
       ${party?(finished&&party.host?btn('rematch','Back to lobby','team','primary'):finished?'<p>Waiting for the host to return to the lobby.</p>':''):
@@ -243,4 +289,4 @@ export function results(run,p,stats){
     </footer>
   </div>`
 }
-export const standings=p=>p.standings.map((m,i)=>`<div class="row ${m===p.me?'you':''}"><span>${pad(i+1)} &nbsp; ${esc(m.name)}</span><b>${m.dnf?'DNF':m.time!=null?timeText(m.time):Math.floor(m.progress/p.track.length*100)+'%'}</b></div>`).join('')
+export const standings=p=>p.standings.map((m,i)=>`<div class="row ${m===p.me?'you':''}"><span>${pad(i+1)} &nbsp; ${esc(m.name)}</span>${p.room.battle?`<em>${m.kos} KO</em>`:''}<b>${m.dnf?'DNF':m.time!=null?timeText(m.time):Math.floor(m.progress/p.track.length*100)+'%'}</b></div>`).join('')

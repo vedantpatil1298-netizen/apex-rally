@@ -1,6 +1,8 @@
-import {makeTrack,step,spawn,DT} from './physics.js'
+import {makeTrack,step,spawn,DT,resolveCollisions} from './physics.js'
 import {cars,clamp,timeText,km} from './data.js'
 import {icon,square,esc} from './ui.js'
+import {powers,NITRO,ROCKET,MINE,resolveBattle,batteryAt,batteryLane} from './battle.js'
+import {BattleHud,powerDock} from './battle-hud.js'
 
 const neutral=()=>({gas:0,brake:0,steer:0,assist:true,handbrake:false,reset:false})
 const pace=['','1','2','3','4','5','6']
@@ -26,11 +28,13 @@ export class Controls {
     this.action=neutral()
     this.buttons=[]
     this.reset=false
+    this.powers=0
   }
   clear(){
     this.keys.clear()
     this.holds.forEach(b=>b.classList.remove('held'));this.holds.clear()
     this.reset=false
+    this.powers=0
   }
   down(e){
     const button=e.target.closest('[data-hold]')
@@ -65,6 +69,11 @@ export class Controls {
       v.brake=Math.max(v.brake,pad.buttons[6]?.value||0)
       v.handbrake||=!!pad.buttons[0]?.pressed
       this.lookBack||=!!pad.buttons[3]?.pressed
+      for(const power of powers){
+        const pressed=!!pad.buttons[power.button]?.pressed
+        if(pressed&&!this.buttons[power.button])this.powers|=power.id
+        this.buttons[power.button]=pressed
+      }
       for(const i of [1,2,9]){
         if(pad.buttons[i]?.pressed&&!this.buttons[i]){
           if(i===1)this.reset=v.reset=true
@@ -74,19 +83,25 @@ export class Controls {
         this.buttons[i]=pad.buttons[i]?.pressed
       }
     }
+    v.powers=this.powers
     return v
   }
 }
 
 // Pure pursuit aims at a moving point ahead. Sample upcoming curvature to
 // compute a braking envelope rather than artificially snapping the AI to the route.
-function steerRival(t,r){
+function steerRival(t,r,player){
   const s=r.state,v=Math.abs(s.speed),spec=cars[s.car],cmd=r.command
   const look=Math.min(32,8+v*.65)
-  const target=t.point(s.dist+look,Math.sin(s.dist*.024)*.76,0,r.sample)
+  const target=t.point(s.dist+look,Math.sin(s.dist*.024)*.76+(r.lane||0),0,r.sample)
   const delta=Math.atan2(target.x-s.x,s.z-target.z)-s.heading
   cmd.steer=clamp(Math.atan(spec.wheelbase*2*Math.sin(delta)/look)*1.45/(.515/(1+v*v*.0085)+.047),-1,1)
   let limit=r.pro?40:29
+  if(t.battle){
+    // Ease off on long straights when the player is falling out of rocket range.
+    const gap=s.dist-player.dist
+    limit-=clamp((gap-55)*.25,0,limit-14)
+  }
   const g=9.81*t.cfg.mu*spec.grip
   for(let d=0;d<=110;d+=5){
     const k=Math.max(1/250,Math.abs(t.at(s.dist+d,r.sample).k))
@@ -94,8 +109,23 @@ function steerRival(t,r){
   }
   cmd.gas=clamp((limit-v)*.54,0,r.pro?1:.83)
   cmd.brake=clamp((v-limit)*.28,0,.75)
+  if(t.battle){
+    if(s.time>=r.nextShot && s.loot && (s.loot!==MINE || v>14)){
+      cmd.powers|=ROCKET
+      r.nextShot=s.time+2+s.slot
+    }
+    if(!s.nitroWait && limit-v>11 && s.time>2 && !s.wreck)cmd.powers|=NITRO
+  }
 }
 function soloRivals(t,p){
+  if(t.battle){
+    return ['Nova','Jett'].map((name,i)=>{
+      const car=(p.car+(i?5:2))%(cars.length-1)
+      const state=spawn(t,car,i+2)
+      return {id:i+2,name,car,paint:0,state,command:neutral(),sample:{},
+        lane:i?-.96:.96,pro:i===1,nextShot:i?7:4}
+    })
+  }
   const rival={id:0,sample:{},car:p.car===1?0:1,paint:0,command:neutral()}
   if(p.solo==='off')return []
   if(p.solo==='best'){
@@ -120,26 +150,21 @@ function ghostAt(t,r,elapsed){
   s.speed=(b[0]-a[0])/(recordInterval*100)
   s.brake=a[3]
   const road=t.point(s.dist,s.offset,0,r.sample)
-  s.x=road.x;s.y=road.y;s.z=road.z;s.pitch=road.g;s.roll=road.bank
+  s.x=road.x;s.y=road.y;s.z=road.z;s.pitch=a.length>5?a[5]/1000:road.g;s.roll=road.bank
+  s.jumpHeight=((a[4]||0)+((b[4]||0)-(a[4]||0))*f)/100
 }
-function spoken(note,p){
-  if(!p.voice||p.muted||p.volume===0||!window.speechSynthesis)return
-  const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('en'))
-  if(!voice)return
-  const say=new SpeechSynthesisUtterance((note.dir>0?'Right ':'Left ')+note.grade)
-  say.voice=voice;say.rate=1.04;say.volume=p.volume
-  speechSynthesis.cancel();speechSynthesis.speak(say)
-}
-const hud=(r,touch)=>`<div class="hud ${touch?'touch':''}">
+const hud=(r,touch)=>`<div class="hud ${touch?'touch':''} ${r.battle?'combat':''}">
   <div class="timing"><small>${r.track.cfg.name}</small>
    <div class="timer"><span id="time">0:00.00</span><small id="penalty"></small></div>
-   <div class="pb">${icon('clock')} ${r.party?'Position':'Best'} <b id="personal">${r.party?'':timeText(r.p.best[r.track.cfg.id]?.time)}</b></div>
+   <div class="pb">${icon('clock')} ${r.party||r.battle?'Position':'Best'} <b id="personal">${r.party||r.battle?'':timeText(r.p.best[r.track.cfg.id]?.time)}</b></div>
+   ${r.battle?`<div class="armor" id="armor" aria-label="Armor">${icon('shield')}<i></i><i></i><span id="takedowns"></span></div>`:''}
    <div id="fps"></div>
   </div>
   <div class="line"><i id="progress"></i><b></b><b></b></div>
   <div id="note"><div class="noteBox"><svg id="turn" viewBox="0 0 56 54"><path id="arc" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="m30 4 15 14-15 14" stroke="currentColor" stroke-width="7" fill="none"/></svg><b id="grade"></b></div><span id="metres"></span></div>
   <div class="tools">${square('recover','restart','Recover (+2 s)')}${square('camera','cam','Change camera')}${square('pause','pause',r.party?'Race menu':'Pause')}</div>
   <div id="count"></div><div id="flash"></div><div id="tagArea">${r.rivals.map(m=>`<b id="tag${m.id}">${esc(m.name)}</b>`).join('')}</div>
+  ${powerDock(!!readPad(),r)}
   <canvas id="map" width="300" height="380"></canvas>
   <div class="distance">${icon('flag')}<b id="left"></b></div>
   <div class="dial">
@@ -155,11 +180,14 @@ const hud=(r,touch)=>`<div class="hud ${touch?'touch':''}">
   <div class="touchRight">${touchButton('slide','Drift','Handbrake')}${touchButton('brake',icon('down'),'Brake or reverse')}${touchButton('gas',icon('up'),'Accelerate')}</div>
 </div>`
 export class Race {
-  constructor(p,audio,party=null){
+  constructor(p,audio,party=null,battle=false){
     this.p=p;this.audio=audio;this.party=party
-    this.track=party?.track||makeTrack(p.stage)
-    this.a=party?.state||spawn(this.track,p.car)
+    this.track=party?.track||makeTrack(p.stage,battle)
+    this.battle=this.track.battle
+    this.a=party?.state||spawn(this.track,p.car,battle?1:0,true)
+    if(!party)this.a.boostType=p.boost||NITRO
     this.rivals=party?.rivals||soloRivals(this.track,p)
+    if(this.battle&&!party)this.field=[this.a,...this.rivals.map(r=>r.state)]
     this.paint=party?.me.paint??p.paints[p.car]
     this.peak=0;this.record=[];this.splits=[];this.point={}
     this.ticks=0;this.elapsed=-3;this.remainder=0;this.lastCount=4
@@ -167,6 +195,14 @@ export class Race {
     this.frames=0;this.total=0;this.lastHud=-1;this.anchor={}
     this.idle=neutral()
     this.paused=false;this.done=false
+  }
+  get place(){
+    if(this.party)return 1+this.party.standings.indexOf(this.party.me)
+    let place=1
+    for(const {state:s} of this.rivals){
+      if(s.finished?s.time+s.penalty<this.a.time+this.a.penalty:s.dist>this.a.dist)place++
+    }
+    return place
   }
   prepare(g){
     this.g=g
@@ -179,6 +215,7 @@ export class Race {
     const els=this.el={}
     for(const el of ui.querySelectorAll('[id]'))els[el.id]=el
     this.map=els.map.getContext('2d')
+    this.powerHud=new BattleHud(this)
     this.audio.driving(true,this.a.car,this.track.cfg.id)
     this.hud(0)
   }
@@ -192,33 +229,44 @@ export class Race {
       this.idle.handbrake=!this.idle.brake
     }
     const input=this.paused?this.idle:requested
+    if(input.powers)this.powerHud?.request(input.powers)
     if(this.party){
       this.elapsed=this.party.elapsed
       this.a=this.party.frame(input)
       this.rivals=this.party.rivals
-      ctrl.reset=false
+      ctrl.reset=false; ctrl.powers=0
     }else{
       const prev=this.elapsed
       this.elapsed+=dt
       this.remainder+=Math.max(0,this.elapsed)-Math.max(0,prev)
-      const rival=this.rivals[0]
       while(this.remainder>=DT && !this.a.finished){
         const a=this.a
-        if(this.ticks%10===0 && this.ticks<60000)this.record.push([Math.round(a.dist*100),Math.round(a.offset*100),Math.round(a.heading*1000),a.brake>.4?1:0])
+        if(!this.battle && this.ticks%10===0 && this.ticks<60000)this.record.push([Math.round(a.dist*100),Math.round(a.offset*100),Math.round(a.heading*1000),a.brake>.4?1:0,Math.round(a.jumpHeight*100),Math.round(a.pitch*1000)])
         step(this.track,a,input)
         ctrl.reset=false;input.reset=false
-        if(rival&&!rival.ghost&&!rival.state.finished){
-          if(this.ticks%4===0)steerRival(this.track,rival)
+        ctrl.powers=0;input.powers=0
+        for(const rival of this.rivals){
+          if(rival.ghost || rival.state.finished)continue
+          if(this.ticks%4===0)steerRival(this.track,rival,a)
           step(this.track,rival.state,rival.command)
+          rival.command.powers=0
         }
+        if(this.battle){resolveCollisions(this.track,this.field);resolveBattle(this.field)}
         this.ticks++;this.remainder-=DT
       }
-      if(rival?.ghost)ghostAt(this.track,rival,this.a.time)
+      if(this.rivals[0]?.ghost)ghostAt(this.track,this.rivals[0],this.a.time)
     }
     const a=this.a
     this.peak=Math.max(this.peak,a.speed)
     if(this.paused)return
-    if(a.hits>this.hits){this.audio.cue('impact');this.hits=a.hits}
+    if(a.hits>this.hits){
+      this.audio.cue('impact')
+      this.hits=a.hits
+      if(a.impactSpeed>=140){
+        this.impact?.cancel()
+        this.impact=this.g.canvas.animate([{filter:'grayscale(1) contrast(1.65)'},{filter:'grayscale(1) contrast(1)'}],500)
+      }
+    }
     if(a.penalty>this.penalty){this.flash('Recovery  +2 s');this.penalty=a.penalty;this.world.camHeading=a.heading}
     if(this.splits.length<2&&a.dist>=this.track.splits[this.splits.length]){
       this.splits.push(a.time+a.penalty)
@@ -230,7 +278,10 @@ export class Race {
     this.hud(dt)
     this.g.profile(dt)
   }
-  draw(dt,back=false){this.world.draw(this.a,dt,this.p.view,this.rivals,back)}
+  draw(dt,back=false){
+    this.world.draw(this.a,dt,this.p.view,this.rivals,back)
+    if(this.el)this.el.speed.closest('.dial').hidden=this.p.view===3&&!back&&!this.a.wreck
+  }
   flash(message){
     if(!this.el)return
     put(this.el.flash,message);this.notice=2.1
@@ -260,7 +311,8 @@ export class Race {
     put(e.left,km(Math.max(0,track.length-a.dist)))
     e.rpm.style.strokeDasharray=(100*a.rpm/7800).toFixed(1)+' 100'
     e.progress.style.transform='scaleX('+clamp(a.dist/track.length,0,1)+')'
-    if(this.party)put(e.personal,(1+this.party.standings.indexOf(this.party.me))+' / '+this.party.room.players.length)
+    if(this.party||this.battle)put(e.personal,this.place+' / '+(this.party?.room.players.length??this.field.length))
+    this.powerHud?.update()
     while(this.noteIndex>0&&a.dist<track.notes[this.noteIndex-1].end-18)this.noteIndex--
     while(this.noteIndex<track.notes.length&&a.dist>track.notes[this.noteIndex].end-16)this.noteIndex++
     const note=track.notes[this.noteIndex]
@@ -274,7 +326,7 @@ export class Race {
         e.note.style.setProperty('--note',clr)
         e.arc.setAttribute('d',note.grade<=2?'M9 50 V18 H43':note.grade<5?'M9 50 Q9 18 36 18 H43':'M8 50 Q20 18 43 18')
         put(e.grade,pace[note.grade])
-        spoken(note,this.p)
+        if(this.p.voice&&!this.p.muted&&this.p.volume)this.audio.call(note)
       }
       // Warn early enough to slow down, allowing for driver reaction time.
       const braking=(a.speed*a.speed-(note.target/3.6)**2)/(14*track.cfg.mu)+a.speed*.48
@@ -286,6 +338,10 @@ export class Race {
     for(const rival of this.rivals){
       const tag=e['tag'+rival.id]
       if(tag&&!rival.state.finished&&this.world.project(rival,this.point)){
+        if(this.battle){
+          const status=rival.state.shield?'Shield':rival.state.armor+' HP'
+          put(tag,rival.name+' · '+status)
+        }
         tag.style.left=this.point.x+'px';tag.style.top=this.point.y+'px'
         tag.hidden=false
       }
@@ -310,6 +366,15 @@ export class Race {
     }
     ctx.lineWidth=18;ctx.strokeStyle='#0b111ccc';ctx.stroke()
     ctx.lineWidth=10;ctx.strokeStyle='#f1f5f8';ctx.stroke()
+    if(this.battle){
+      const d=batteryAt(a.nextBattery)
+      if(d<track.length-20 && d-a.dist<170){
+        const p=track.point(d,batteryLane(a.nextBattery),0,this.anchor)
+        pos(p.x,p.z)
+        ctx.beginPath();ctx.arc(this.point.x,this.point.y,9,0,PI*2)
+        ctx.fillStyle='#ffca24';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#241905';ctx.stroke()
+      }
+    }
     for(const rival of this.rivals){
       const s=rival.state
       pos(s.x,s.z)
@@ -320,11 +385,10 @@ export class Race {
     ctx.beginPath();ctx.moveTo(150,286);ctx.lineTo(165,322);ctx.lineTo(150,315);ctx.lineTo(135,322);ctx.closePath();ctx.fill();ctx.stroke()
   }
   dispose(){
-    this.world?.dispose();this.stopSounds()
+    this.impact?.cancel();this.world?.dispose();this.stopSounds()
   }
   stopSounds(){
     this.audio.driving(false)
-    if(this.p.voice)window.speechSynthesis?.cancel()
+    this.audio.stopCall()
   }
 }
-

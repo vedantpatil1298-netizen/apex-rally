@@ -7,13 +7,15 @@ const TICK=DT*1000
 const maxLead=Math.round(500/TICK) // same horizon as the server's input timeout
 const noop=()=>{}
 const now=()=>performance.now()
-const discrete=new Set(['car','gear','hits','penalty','finished'])
+const discrete=new Set(['car','gear','hits','penalty','finished','armor','kos','pickups','nextBattery',
+  'boostType','loot','slot','gunX','gunY','gunZ','attacker','impactSpeed','launchDist','launchLane','mineDist','mineLane'])
 const axes=['x','y','z','heading']
 const neutral=()=>({gas:0,brake:0,steer:0,handbrake:false,assist:true,reset:false})
 const quantize=x=>Math.round((Number(x)||0)*255)/255
 function apply(c,gas,brake,steer,flags) {
   c.gas=gas; c.brake=brake; c.steer=steer
   c.handbrake=!!(flags&1); c.assist=!!(flags&2); c.reset=!!(flags&4)
+  c.powers=(flags>>3)&15
 }
 function rank(a,b) {
   if (a.dnf !== b.dnf) return a.dnf ? 1 : -1
@@ -51,16 +53,17 @@ export class Party {
   }
   get standings() { return this.room ? this.room.players.slice().sort(rank) : [] }
 
-  create({name='Driver',car=0,paint=0}={},stage=0) {
-    return this._open({op:'create',name,car,paint,stage})
+  create({name='Driver',car=0,paint=0,owned=[0],boost=1,license}={},stage=0,battle=false) {
+    return this._open({op:'create',name,car,paint,owned,boost,proof:license?.proof,stage,battle},license)
   }
-  join(code,{name='Driver',car=0,paint=0}={}) {
+  join(code,{name='Driver',car=0,paint=0,owned=[0],boost=1,license}={}) {
     code=String(code).trim()
     if (!/^\d{6}$/.test(code)) return Promise.reject(new Error('Enter a six-digit party code.'))
-    return this._open({op:'join',name,car,paint,code})
+    return this._open({op:'join',name,car,paint,owned,boost,proof:license?.proof,code},license)
   }
   update({name,car,paint}) { this._send({op:'update',name,car,paint}) }
   stage(stage) { this._send({op:'stage',stage}) }
+  mode(battle) { this._send({op:'mode',battle}) }
   ready(ready=!this.me?.ready) { this._send({op:'ready',ready}) }
   start() { this._send({op:'start'}) }
   loaded(round=this.room?.round) { this._send({op:'loaded',round}) }
@@ -90,7 +93,7 @@ export class Party {
     if (this.ws?.readyState===1) this.ws.send(JSON.stringify(msg))
   }
 
-  _open(hello) {
+  _open(hello,license) {
     this.leave()
     return new Promise((resolve,reject)=>{
       if (!this.Socket || !this.origin) return reject(new Error('Open this game through its local server.'))
@@ -114,6 +117,10 @@ export class Party {
         if (typeof data!=='string') return this._snapshot(new Float32Array(data))
         const m=JSON.parse(data)
         switch(m.op) {
+          case 'challenge':
+            if(license&&typeof m.nonce==='string'&&m.nonce.length===36)
+              license.answer(m.nonce).then(answer=>{if(socket===this.ws)this._send({op:'answer',answer})})
+            break
           case 'welcome':
             clearTimeout(this._timer)
             this._reject=null
@@ -188,8 +195,9 @@ export class Party {
   }
 
   _grid() {
-    this.track=makeTrack(this.room.stage)
-    this.state=spawn(this.track,this.me.car,this.me.slot)
+    this.track=makeTrack(this.room.stage,this.room.battle)
+    this.state=spawn(this.track,this.me.car,this.me.slot,true)
+    this.state.boostType=this.me.boost
     this._auth={...this.state}
     this._pred={...this.state}
     this._keys=Object.keys(this.state)
@@ -201,9 +209,10 @@ export class Party {
     this._pending=[]
     this._error={x:0,y:0,z:0,heading:0}
     this._actors.clear()
-    for (const {id,car,paint,name,slot} of this.room.players) {
+    for (const {id,car,paint,name,slot,boost} of this.room.players) {
       if (id===this.id) continue
-      const state=spawn(this.track,car,slot)
+      const state=spawn(this.track,car,slot,true)
+      state.boostType=boost
       const history=Array.from({length:4},()=>({tick:0,state:{...state}}))
       this._actors.set(id,{id,car,paint,name,state,history,command:neutral(),
         ahead:{tick:0,state:{...state}}, next:{tick:0,state:{...state}}})
@@ -236,6 +245,7 @@ export class Party {
       for (const k of this._keys) dest[k]=packet[i++]
       m.progress=dest.dist
       m.penalty=dest.penalty
+      if(this.room.battle)m.kos=dest.kos
       if (actor && !dest.finished) {
         // Project each sample forward using the driver's actual inputs, then
         // interpolate these samples. Otherwise every close race appears to be
@@ -249,16 +259,17 @@ export class Party {
 
   _controls(input,tick,stamp) {
     const gas=quantize(input.gas), brake=quantize(input.brake), steer=quantize(input.steer)
-    const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)
+    const powers=this.elapsed>=0 ? input.powers&(this.room.battle?3:1) : 0
+    const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)|(powers<<3)
     const prev=this._lastCmd, age=stamp-this._lastSend
     const changed=!prev || gas!==prev.gas || brake!==prev.brake || steer!==prev.steer || flags!==prev.flags
     const driftInput=prev && ((flags^prev.flags)&1 || steer*prev.steer<0)
     const interval=this.Socket.hosted?50:18
-    if (!input.reset && !driftInput && age<(changed?interval:100)) return
+    if (!powers && !input.reset && !driftInput && age<(changed?interval:100)) return
     const cmd={op:'input',round:this.room.round,seq:++this._seq,tick,gas,brake,steer,flags}
     const pending=this._pending, last=pending[pending.length-1]
     if (last?.tick===tick) {
-      cmd.flags |= last.flags&4
+      cmd.flags |= last.flags&124
       pending[pending.length-1]=cmd
     } else pending.push(cmd)
     this._send(cmd)
@@ -280,6 +291,7 @@ export class Party {
       }
       step(this.track,sim,c)
       c.reset=false
+      c.powers=0
       if (tick===this._frameTick) {
         const snap=Math.abs(this.state.x-sim.x)+Math.abs(this.state.z-sim.z)>3 ||
           Math.abs(this.state.heading-sim.heading)>.6 || this.state.penalty!==sim.penalty

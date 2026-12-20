@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js'
-import {random,clamp} from './data.js'
+import {random,stages} from './data.js'
 
 const {sin,cos,PI,abs,pow}=Math
 const tau=PI*2
@@ -11,7 +11,16 @@ export const climates=[
   {sky:'#219ad2',low:'#ffdfa9',fog:'#ffdbb6',sun:'#ffddae',light:2.85,ambient:'#c4d4fb',bounce:'#ffc099',fill:1.70,
    grass:'#b86636',verge:'#df8c42',road:'#da955c',rock:'#ad542e',bush:'#aa8f39',bark:'#6f722c',leaf:'#437135',tip:'#87a04c',ridge:'#a76459',peak:'#ae5948',snow:'#f6a763',az:-.55,alt:.51},
   {sky:'#263664',low:'#ffafaa',fog:'#bbc5ee',sun:'#ffb094',light:1.83,ambient:'#a9baff',bounce:'#b2aee1',fill:2.35,
-   grass:'#d7e3ff',verge:'#eaf0ff',road:'#bccce3',rock:'#768196',bush:'#dde5fd',bark:'#3e3540',leaf:'#223853',tip:'#ccdbef',ridge:'#4b567f',peak:'#756a8d',snow:'#fff1ff',az:.3,alt:.17}
+   grass:'#d7e3ff',verge:'#eaf0ff',road:'#bccce3',rock:'#768196',bush:'#dde5fd',bark:'#3e3540',leaf:'#223853',tip:'#ccdbef',ridge:'#4b567f',peak:'#756a8d',snow:'#fff1ff',az:.3,alt:.17},
+  {sky:'#408bcb',low:'#ffdf9a',fog:'#ffe2af',sun:'#ffdfa0',light:3.6,ambient:'#d0e5ff',bounce:'#ffbe73',fill:1.65,
+   grass:'#a1ab53',verge:'#d3ae65',road:'#c59c74',rock:'#967b64',bush:'#ab6827',bark:'#663629',leaf:'#d13c1e',tip:'#ffbf2b',
+   az:-.42,alt:.31,skyBand:0,skyMix:.61,glow:.62},
+  {sky:'#071032',low:'#4a4585',fog:'#302c63',sun:'#aecaff',light:1.7,ambient:'#92b8ff',bounce:'#cc71ce',fill:1.72,
+   grass:'#333751',verge:'#55516d',road:'#393a51',rock:'#373347',bush:'#302c3a',bark:'#343652',leaf:'#22263f',tip:'#8bf7ff',
+   az:.37,alt:.29,skyBand:3,skyMix:.15,glow:0},
+  {sky:'#374459',low:'#dfab98',fog:'#d8aba2',sun:'#ffc6ab',light:2.27,ambient:'#d2e1ff',bounce:'#fd9568',fill:1.75,
+   grass:'#3f3b42',verge:'#5e5259',road:'#95827e',rock:'#302c36',bush:'#663d37',bark:'#352d37',leaf:'#494452',tip:'#7a7480',
+   az:-.3,alt:.55,skyBand:2,skyMix:.57,glow:.08}
 ]
 const col = hex=>new T.Color(hex)
 const interp=(a,b,t)=>a+(b-a)*t
@@ -98,7 +107,7 @@ function noiseMap(w,h,octaves,rng){
 
 export function makeRoad(id){
   const rng=random(id*314+6),color=col(climates[id].road).convertLinearToSRGB()
-  const tarmac=id===1, snow=id===3
+  const tarmac=stages[id].surface==='Tarmac', snow=stages[id].surface==='Snow'
   const tex=canvasTexture(512,1024,(ctx,w,h)=>{
     const n=noiseMap(w,h,[[10,8,19],[29,9,15],[80,27,15],[90,135,19],[238,452,32]],rng)
     const pix=ctx.createImageData(w,h)
@@ -112,6 +121,7 @@ export function makeRoad(id){
         let k=(n[p]+(rng()-.5)*(tarmac?34:47))*(snow?.66:tarmac?.57:1)
         k+=edge*(tarmac?12:-32)-tire
         if(tarmac && x>.448 && x<.464)k+=126
+        if(id===5 && x<.006 && j%256<120)k+=85
         pix.data[p*4]=color.r*255+k
         pix.data[p*4+1]=color.g*255+k
         pix.data[p*4+2]=color.b*255+k
@@ -170,12 +180,14 @@ export function sky(scene,id){
   const sun=sunVector(id)
   const mat=new T.ShaderMaterial({
     uniforms:{topColor:{value:col(c.sky)},horizon:{value:col(c.low)},sun:{value:sun},
-      panorama:{value:null},useMap:{value:0},band:{value:id},day:{value:id===3?.14:id===0?.72:.27}},
+      panorama:{value:null},useMap:{value:0},band:{value:c.skyBand??id},day:{value:c.glow??(id===3?.14:id===0?.72:.27)},
+      night:{value:id===5},overcast:{value:id===6}},
     side:T.BackSide,fog:false,depthWrite:false,
     vertexShader:`varying vec3 ray;
     void main(){ ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader:`varying vec3 ray;uniform vec3 sun,topColor,horizon;uniform float day,band,useMap;
     uniform sampler2D panorama;
+    uniform bool night,overcast;
     void main(){
       vec3 n=normalize(ray);
       float d=max(0.,dot(n,sun));
@@ -185,15 +197,18 @@ export function sky(scene,id){
       float v=(3.-band+clamp(raw,.017,.98))*.25;
       vec3 rgb=mix(horizon,topColor,smoothstep(-.08,.64,n.y));
       vec3 tex=texture2D(panorama,vec2(u,v)).rgb;
+      if(overcast)tex=mix(vec3(dot(tex,vec3(.22,.66,.12))),tex,.09)*vec3(.73,.69,.72);
+      if(night)tex*=vec3(.064,.115,.31);
       rgb=mix(rgb,tex,(1.-smoothstep(.88,1.15,raw))*useMap);
       vec3 glow=vec3(1.,.64,.31)*day;
       rgb+=glow*(pow(d,20.)*.32+pow(d,160.)*1.12+pow(d,1250.)*3.);
-      rgb+=vec3(1.2,1.,.78)*smoothstep(.99959,.9998,d);
+      if(night)rgb+=vec3(.64,.82,1.)*(pow(d,100.)*.09+smoothstep(.99955,.9997,d));
+      else if(!overcast)rgb+=vec3(1.2,1.,.78)*smoothstep(.99959,.9998,d);
       gl_FragColor=vec4(rgb,1.);
       #include <colorspace_fragment>
     }`
   })
-  loadSkies().then(tex=>{mat.uniforms.panorama.value=tex;mat.uniforms.useMap.value=1}).catch(()=>{})
+  loadSkies().then(tex=>{mat.uniforms.panorama.value=tex;mat.uniforms.useMap.value=c.skyMix??1}).catch(()=>{})
   const dome=mesh(group,new T.SphereGeometry(740,32,18),mat,false,false)
   dome.renderOrder=-20
   if(id===1){

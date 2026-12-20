@@ -3,19 +3,16 @@ import {cars,stages,paints,clamp} from './data.js'
 import {RallyAudio} from './audio.js'
 import {Party} from './party.js'
 import {Race,Controls,readPad} from './race.js'
+import {powers,boosts} from './battle.js'
+import {Profiles,prices} from './profiles.js'
 import qrCode from '../vendor/qr.js'
 
 const $=id=>document.getElementById(id)
 const ui=$('ui'),overlay=$('overlay'),canvas=$('game')
 const {btn,modal,icon,esc}=UI
-const storageKey='apex-rally-v1'
-const data={name:'Driver',xp:0,credits:1500,car:0,paints:[0,0,0,0],unlocked:[0],stage:0,
-  best:[null,null,null,null],runs:0,speed:0,wins:0,gold:0,view:0,volume:.54,muted:false,
-  quality:'auto',fps:false,touch:false,assist:true,voice:false,solo:'best'}
-try{
-  const saved=JSON.parse(localStorage.getItem(storageKey))
-  if(saved&&cars[saved.car]&&stages[saved.stage]&&Array.isArray(saved.best))Object.assign(data,saved)
-}catch{}
+const profiles=new Profiles(),data=profiles.data
+let license=null,original=null
+const ownedCars=()=>data.admin?cars.map((_,i)=>i):data.owned
 const audio=new RallyAudio(),ctrl=new Controls(handle)
 audio.setVolume(data.muted?0:data.volume)
 const party=new Party({onRoom,onError:notify,onClose(message){home();notify(message)}})
@@ -27,8 +24,54 @@ const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 const toggle=(n,d,len)=>(n+d+len)%len
 const cleanName=s=>Array.from(s.normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu,'').trim().replace(/ +/g,' ')).slice(0,16).join('')||'Driver'
 function save(){
-  try{localStorage.setItem(storageKey,JSON.stringify(data))}
+  try{if(!profiles.save(original))notify('Progress saved. Replays were too large to save.')}
   catch{notify('This browser could not save your progress.')}
+}
+function changeProfile(key,name){
+  try{
+    save()
+    profiles.switch(key,name)
+    delete data.admin
+    license=original=null
+    audio.setVolume(data.muted?0:data.volume)
+    gfx?.setQuality(data.quality)
+    home();notify('Signed in as '+data.name)
+  }catch{notify('This browser could not switch drivers.')}
+}
+function hitHeroNumber(e){
+  const backdrop=$('backdrop'),w=backdrop.clientWidth,h=backdrop.clientHeight
+  const style=getComputedStyle(backdrop)
+  const s=style.backgroundSize==='cover'?Math.max(w/1672,h/941):
+    style.backgroundSize.startsWith('100%')?w/1672:h*.47/941
+  const x=(w-1672*s)*parseFloat(style.backgroundPositionX)/100
+  const y=(h-941*s)*(parseFloat(style.backgroundPositionY)||0)/100
+  return Math.hypot((e.clientX-x-1327*s)/(33*s),(e.clientY-y-545*s)/(62*s))<1
+}
+function ownerPanel(){
+  if(data.admin)return
+  showDialog('owner',modal('Owner access',`
+    <label class="textInput">Password<input id="ownerPassword" type="password" autocomplete="off"></label>
+    ${btn('unlockOwner','Unlock','lock','primary')}
+    <p id="ownerError" class="error" role="alert"></p>`))
+  $('ownerPassword').focus()
+}
+async function unlockOwner(){
+  const field=$('ownerPassword'),error=$('ownerError')
+  if(!field?.value||field.disabled)return
+  field.disabled=true
+  try{
+    const {authorize}=await import('./license.js')
+    const result=await authorize(field.value)
+    if(dialog!=='owner'||$('ownerPassword')!==field)return
+    license=result
+    original={car:data.car,boost:data.boost,paints:[...data.paints],unlocked:[...data.unlocked]}
+    data.admin=true
+    data.car=8
+    data.unlocked=paints.map((_,i)=>i)
+    openGarage();notify('Eclipse X ready')
+  }catch(e){
+    if(field.isConnected){error.textContent=e.message;field.disabled=false;field.focus()}
+  }finally{field.value=''}
 }
 function notify(text){
   clearTimeout(toastTimer)
@@ -49,6 +92,7 @@ function clearView(){
 }
 function page(name,html){
   screen=name;ui.innerHTML=html;ui.scrollTop=0
+  if(name==='cars'||name==='stages')ui.querySelector('.stageChoices [aria-pressed=true]')?.scrollIntoView({block:'nearest'})
 }
 function home(){
   clearView()
@@ -95,7 +139,7 @@ async function openGarage(){
 function chooseCar(){
   choice=data.car
   canvas.hidden=true
-  cardPhotos=cars.map((c,i)=>gfx.photo(i,data.paints[i]))
+  cardPhotos=cars.slice(0,data.admin?cars.length:8).map((c,i)=>gfx.photo(i,data.paints[i]))
   page('cars',UI.carSelect(data,choice,cardPhotos))
 }
 function returnGarage(){
@@ -113,6 +157,7 @@ function chooseStage(){
 function back(){
   if(dialog){
     if(dialog==='pause')return resume()
+    if(dialog==='battle')return home()
     if(race?.paused)return pause()
     if(dialog==='invite' || dialog==='party')history.replaceState(null,'',location.pathname)
     showDialog();return
@@ -144,16 +189,16 @@ function resume(){
   showDialog()
   ctrl.clear();race.paused=false
   const pad=readPad()
-  for(const i of [1,2,9])ctrl.buttons[i]=!!pad?.buttons[i]?.pressed
+  for(const i of [1,2,4,5,9,12,13])ctrl.buttons[i]=!!pad?.buttons[i]?.pressed
   audio.driving(true,race.a.car,race.track.cfg.id)
   previous=performance.now()
 }
-async function start(partyRace=false){
+async function start(partyRace=false,battle=false){
   clearView()
   const key=token
   const network=partyRace?party:null
   const captured=network?.room.round
-  const r=race=new Race(data,audio,network)
+  const r=race=new Race(data,audio,network,battle)
   showLoading(r.track.cfg.name,partyRace)
   try{
     await nextFrame()
@@ -191,20 +236,22 @@ function finish(){
     stats={pb:false,credits:0,xp:0,medal:'Bronze',counted:false}
     if(!r.party?.me.dnf){
       const time=r.party?r.party.me.time:r.a.time+r.a.penalty
-      stats.pb=!data.best[key]||time<data.best[key].time
+      const records=r.battle?data.battleBest:data.best
+      stats.pb=!records[key]||time<records[key].time
       const gold=time<=t.gold,silver=time<=t.gold*1.2
       stats.medal=gold?'Gold':silver?'Silver':'Bronze'
       stats.xp=(gold?300:silver?225:150)+(stats.pb?50:0)
-      stats.credits=(gold?550:silver?375:250)+(stats.pb?100:0)
+      stats.bonus=r.battle?r.a.kos*100+r.a.pickups*25:0
+      stats.credits=(gold?550:silver?375:250)+(stats.pb?100:0)+stats.bonus
       data.runs++;if(gold)data.gold++
       data.credits+=stats.credits;data.xp+=stats.xp;data.speed=Math.max(data.speed,r.peak)
       // A multiplayer time can be a record without replacing the fastest solo replay.
-      const best=data.best[key]??={}
+      const best=records[key]??={}
       const ghostTime=best.ghostTime??(best.ghost?.length?best.time:Infinity)
       if(best.ghost?.length&&best.ghostTime==null){
         best.ghostTime=best.time;best.ghostCar=best.car;best.ghostPaint=best.paint
       }
-      if(!r.party&&!r.a.penalty&&time<ghostTime&&r.ticks<60000)
+      if(!r.party&&!r.battle&&!r.a.penalty&&time<ghostTime&&r.ticks<60000)
         Object.assign(best,{ghost:r.record,ghostTime:time,ghostCar:r.a.car,ghostPaint:r.paint})
       if(stats.pb)Object.assign(best,{time,car:r.a.car,paint:r.paint})
       audio.cue(stats.pb?'record':'finish');save()
@@ -238,7 +285,7 @@ function onRoom(room){
       const focused=document.activeElement?.dataset?.do
       clearView()
       history.replaceState(null,'',location.pathname)
-      page('lobby',UI.lobby(party,shareCode()))
+      page('lobby',UI.lobby(party,shareCode(),ownedCars().length>1))
       ui.querySelector('.lobby').scrollTop=scrolled
       if(showQR)inviteQR()
       else if(focused)ui.querySelector(`[data-do="${focused}"]`)?.focus({preventScroll:true})
@@ -259,11 +306,11 @@ async function connect(action){
   if(requestPending)return
   if($('name'))data.name=cleanName($('name').value)
   const code=$('code')?.value||''
-  const member={name:data.name,car:data.car,paint:paint()}
+  const member={name:data.name,car:data.car,paint:paint(),owned:ownedCars(),boost:data.boost,license}
   requestPending=true;save()
   try{
     if(action==='join')await party.join(code,member)
-    else await party.create(member,data.stage)
+    else await party.create(member,data.stage,true)
   }catch(e){
     if($('partyError'))$('partyError').textContent=e.message
     else notify(e.message)
@@ -295,7 +342,8 @@ async function copyInvite(){
 function applySetting(input){
   const k=input.dataset.opt
   if(!k)return
-  const v=input.type==='checkbox'?input.checked:input.type==='range'||k==='view'?+input.value:input.value
+  const v=input.type==='checkbox'?input.checked:input.type==='range'||['view','car','stage'].includes(k)?+input.value:input.value
+  if(k==='car'&&!ownedCars().includes(v))return
   data[k]=v
   if(k==='volume'){data.muted=false;audio.setVolume(v)}
   if(k==='quality'&&gfx){
@@ -304,19 +352,14 @@ function applySetting(input){
   }
   if(k==='touch'&&race)ui.querySelector('.hud')?.classList.toggle('touch',v||navigator.maxTouchPoints>0)
   if(k==='view'&&race)race.draw(0)
-  if(k==='voice'&&v){
-    const voices=window.speechSynthesis?.getVoices()
-    if(!voices?.some(x=>x.localService&&x.lang.startsWith('en'))){
-      notify('Spoken notes need a local English voice. Visual notes stay on.')
-    }
-  }
+  if(k==='voice'&&!v)audio.stopCall()
   save()
 }
 function setMute(){
   data.muted=!(data.muted||!data.volume)
   if(!data.muted&&!data.volume)data.volume=.54
   audio.setVolume(data.muted?0:data.volume)
-  if(data.muted&&data.voice)window.speechSynthesis?.cancel()
+  if(data.muted&&data.voice)audio.stopCall()
   const b=ui.querySelector('[data-do=mute]')
   if(b){b.innerHTML=icon(data.muted?'mute':'audio');b.title=data.muted?'Unmute':'Mute';b.setAttribute('aria-label',b.title)}
   else notify(data.muted?'Sound off':'Sound on')
@@ -332,24 +375,48 @@ async function fullscreen(){
 }
 function handle(action){
   let [id,raw]=action.split(':');const arg=Number(raw)
+  if(id==='power'){
+    if(screen==='race' && race && (arg===1||race.battle) && !dialog && race.elapsed>=0)ctrl.powers|=arg
+    return
+  }
   if(id==='close'||id==='back'){audio.cue('back');back();return}
   if(id!=='mute')audio.cue('select')
   switch(id){
     case 'home':case 'leave':home();break
-    case 'play':case 'retry':start();break
-    case 'nextStage':data.stage=toggle(data.stage,1,stages.length);save();start();break
+    case 'play':start();break
+    case 'battle':showDialog('battle',UI.battleForm(data));break
+    case 'battleSolo':start(false,true);break
+    case 'retry':start(false,race.battle);break
+    case 'nextStage':data.stage=toggle(data.stage,1,stages.length);save();start(false,race.battle);break
     case 'full':fullscreen();break
     case 'mute':setMute();break
     case 'garage':openGarage();break
     case 'controls':showDialog('controls',modal('Controls',UI.controls()));break
     case 'settings':
-      window.speechSynthesis?.getVoices()
       showDialog('settings',UI.settings(data,!!race));break
     case 'low':data.quality='low';gfx?.setQuality('low');save();showDialog();break
-    case 'profile':showDialog('profile',UI.profile(data));break
+    case 'profile':
+      save();showDialog('profile',UI.profile(data,profiles.list(),profiles.key));break
+    case 'switchDriver':changeProfile($('driverSlot').value);break
+    case 'newDriver':{
+      const name=$('newDriver').value.trim()
+      if(!name){$('newDriver').focus();return}
+      changeProfile(null,cleanName(name));break
+    }
+    case 'boosts':showDialog('boosts',UI.boostList(data));break
+    case 'equip':{
+      const boost=boosts.find(b=>b.id===arg)
+      if(!boost)return
+      if(!data.admin&&!data.boosts.includes(arg)){
+        if(data.credits<boost.cost)return
+        data.credits-=boost.cost;data.boosts.push(arg)
+      }
+      data.boost=arg;save();showDialog('boosts',UI.boostList(data));break
+    }
+    case 'unlockOwner':unlockOwner();break
     case 'saveName':data.name=cleanName($('name').value);save();home();break
-    case 'records':page('records',UI.records(data));break
-    case 'record':data.stage=arg;save();start();break
+    case 'records':case 'battleRecords':page('records',UI.records(data,id==='battleRecords'));break
+    case 'record':case 'battleRecord':data.stage=arg;save();start(false,id==='battleRecord');break
     case 'stages':chooseStage();break
     case 'course':choice=arg;page('stages',UI.stageSelect(data,choice));break
     case 'playStage':case 'selectStage':
@@ -357,7 +424,14 @@ function handle(action){
       if(id==='playStage')start();else back();break
     case 'cars':chooseCar();break
     case 'model':choice=arg;page('cars',UI.carSelect(data,choice,cardPhotos));break
-    case 'selectCar':data.car=choice;save();returnGarage();break
+    case 'selectCar':
+      if(!ownedCars().includes(choice)){
+        const cost=prices[choice]
+        if(cost==null||data.credits<cost)return
+        data.credits-=cost;data.owned.push(choice)
+        notify(cars[choice].name+' purchased')
+      }
+      data.car=choice;save();returnGarage();break
     case 'paint':choice=paint();page('paint',UI.customize(data,choice));break
     case 'color':
       choice=arg;bay.change(data.car,choice);bay.draw();page('paint',UI.customize(data,choice));break
@@ -368,15 +442,17 @@ function handle(action){
       }
       data.paints[data.car]=choice;save();returnGarage();notify(paints[choice].name+' paint applied');break
     case 'party':showDialog('party',UI.partyForm(data));break
-    case 'invite':case 'create':case 'join':connect(id);break
+    case 'invite':case 'create':case 'join':case 'battleParty':connect(id);break
     case 'copy':copyInvite();break
     case 'share':shareInvite();break
     case 'qr':inviteQR();break
     case 'car':{
-      const car=toggle(party.me.car,arg,cars.length)
+      const available=ownedCars()
+      const car=available[toggle(available.indexOf(party.me.car),arg,available.length)]
       party.update({car,paint:data.paints[car]});break
     }
     case 'stage':party.stage(toggle(party.room.stage,arg,stages.length));break
+    case 'classicMode':case 'battleMode':party.mode(id==='battleMode');break
     case 'ready':party.ready();break
     case 'startParty':party.start();break
     case 'cancelLoad':party.cancel();break
@@ -386,8 +462,8 @@ function handle(action){
     case 'resume':resume();break
     case 'recover':ctrl.reset=true;break
     case 'camera':
-      data.view=(data.view+1)%3;save()
-      race.flash(['Chase','Wide chase','Bumper'][data.view]);break
+      data.view=(data.view+1)%4;save()
+      race.flash(['Chase','Wide chase','Bumper','Cockpit'][data.view]);break
   }
 }
 function shortcut(code){
@@ -397,7 +473,9 @@ function shortcut(code){
   }
   if(dialog){
     if(code==='Enter'){
-      if(dialog==='profile')handle('saveName')
+      if(dialog==='owner')unlockOwner()
+      else if(dialog==='profile')handle(document.activeElement.id==='newDriver'?'newDriver':'saveName')
+      else if(dialog==='battle')handle('battleSolo')
       else if(dialog==='party'||dialog==='invite')handle($('code')?.value?'join':'create')
       else if(dialog==='pause')resume()
       else if(dialog==='settings'||dialog==='controls'||dialog==='qr')back()
@@ -407,6 +485,10 @@ function shortcut(code){
   if(code==='KeyM'){handle('mute');return}
   if(code==='KeyF'){handle('full');return}
   if(screen==='race'){
+    {
+      const power=powers.find((p,i)=>code==='Key'+p.key||code==='Digit'+(i+1))
+      if(power)return handle('power:'+power.id)
+    }
     const action={KeyR:'recover',KeyC:'camera',KeyP:'pause'}[code]
     if(action)handle(action);return
   }
@@ -415,10 +497,11 @@ function shortcut(code){
     if(next)mark(toggle(selected,next,UI.mainMenu.length))
     if(code==='Enter'||code==='Space')handle(UI.mainMenu[selected][0])
   }else if(['cars','stages','paint'].includes(screen)){
-    if(next)handle(({cars:'model',stages:'course',paint:'color'})[screen]+':'+toggle(choice,next,screen==='paint'?paints.length:4))
+    const count={cars:data.admin?cars.length:8,stages:stages.length,paint:paints.length}[screen]
+    if(next)handle(({cars:'model',stages:'course',paint:'color'})[screen]+':'+toggle(choice,next,count))
     else if(code==='Enter')handle(({cars:'selectCar',stages:'selectStage',paint:'applyPaint'})[screen])
   }else if(screen==='garage'){
-    const choice={Digit1:'cars',Digit2:'paint',Digit3:'stages',Enter:'play'}[code]
+    const choice={Digit1:'cars',Digit2:'paint',Digit3:'boosts',Enter:'play'}[code]
     if(choice)handle(choice)
   }else if(screen==='lobby'&&code==='Enter'){
     if(!party.host)party.ready()
@@ -432,8 +515,11 @@ document.addEventListener('click',e=>{
   const btn=e.target.closest('[data-do]')
   if(btn&&!btn.disabled){
     if(e.detail)btn.blur()
+    // Touch powers fire on pointerdown so a second finger works while driving.
+    if(e.detail && btn.dataset.do.startsWith('power:'))return
     handle(btn.dataset.do)
   }else if(e.target.classList.contains('veil'))back()
+  else if(screen==='home'&&!dialog&&e.target.closest('.home')&&hitHeroNumber(e))ownerPanel()
 })
 document.addEventListener('input',e=>{if(e.target.dataset.opt)applySetting(e.target)})
 document.addEventListener('pointerover',e=>{
@@ -447,7 +533,13 @@ document.addEventListener('focusin',e=>{
 document.addEventListener('pointerdown',e=>{
   document.body.classList.remove('usingPad')
   audio.unlock()
-  if(screen==='race'&&!dialog)ctrl.down(e)
+  if(screen==='race'&&!dialog){
+    const power=e.target.closest('.powerDock button:enabled')
+    if(power && e.button===0){
+      e.preventDefault()
+      handle(power.dataset.do)
+    }else ctrl.down(e)
+  }
   if(bay&&e.target.id==='orbit'){
     drag={x:e.clientX,y:e.clientY,angle:bay.angle,height:bay.height}
     e.target.setPointerCapture(e.pointerId)
@@ -459,7 +551,10 @@ document.addEventListener('pointermove',e=>{
   bay.height=clamp(drag.height+(e.clientY-drag.y)*.012,1.02,4.45)
   bay.draw()
 })
-for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{ctrl.up(e);drag=null})
+for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{ctrl.up(e);if(name==='pointerup'&&drag&&bay&&!dialog&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6){
+  const rect=canvas.getBoundingClientRect()
+  if(bay.hitNumber((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2))ownerPanel()
+}drag=null})
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return
   if(!e.repeat)audio.unlock()
@@ -552,4 +647,3 @@ home()
 const code=new URL(location.href).searchParams.get('party')
 if(code)showDialog('invite',UI.partyForm(data,code.slice(0,6)))
 requestAnimationFrame(loop)
-

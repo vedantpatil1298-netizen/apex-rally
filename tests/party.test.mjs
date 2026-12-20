@@ -4,6 +4,7 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {startServer} from '../server.mjs'
 import WebSocket from '../vendor/ws/wrapper.mjs'
 import {Party} from '../public/src/party.js'
+import {ROCKET,SHIELD,NITRO,GUN,GRIP} from '../public/src/battle.js'
 
 async function until(check,timeout=2000) {
   const start=performance.now()
@@ -61,20 +62,26 @@ test('invite, full lobby, host controls, cancellable loading and host succession
   const host=client()
   await assert.rejects(client().join('000000'),/not found/)
   await assert.rejects(client().join('xyz'),/six-digit/)
-  await host.create({name:'Driver',car:2,paint:1},1)
+  await host.create({name:'Driver',car:2,paint:1,owned:[0,2],boost:NITRO},1)
+  await assert.rejects(client().join(host.room.code,{car:2,owned:[0]}),/garage/i)
   assert.match(host.room.code,/^\d{6}$/)
   assert.equal(new URL(host.link).searchParams.get('party'),host.room.code)
   host.start()
   await until(()=>errors.length===1)
   assert.match(errors.pop(),/Invite/)
   const guest=client()
-  await guest.join(host.room.code,{name:'Driver'})
+  await guest.join(host.room.code,{name:'Driver',owned:[0,3],boost:GRIP})
   assert.equal(guest.me.name,'Driver 2')
   guest.stage(0)
   await until(()=>errors.length===1)
   assert.match(errors.pop(),/Only the host/)
   guest.ready(true)
   await until(()=>host.canStart)
+  guest.update({car:2})
+  await until(()=>errors.length===1)
+  assert.match(errors.pop(),/garage/i)
+  assert.equal(guest.me.car,0)
+  assert.equal(host.canStart,true)
   guest.update({name:'<Vale>',car:3,paint:2})
   await until(()=>host.room.players[1]?.car===3)
   assert.equal(host.room.players[1].name,'Vale')
@@ -96,6 +103,7 @@ test('invite, full lobby, host controls, cancellable loading and host succession
   await until(()=>guest.room.phase==='loading')
   assert.equal(guest.track.cfg.id,3)
   assert.equal(guest.state.car,3)
+  assert.equal(guest.state.boostType,GRIP)
   guest.cancel()
   await until(()=>host.room.phase==='lobby')
   host.leave()
@@ -136,13 +144,67 @@ test('connection loss aborts loading and a rejoin cannot acknowledge an old race
   assert.equal(disconnected,1)
 })
 
+test('battle mode resets readiness and synchronizes equipped boosts and loot',async t=>{
+  const {client,errors}=await setup(t)
+  const host=client(),guest=client()
+  const {code}=await host.create({car:7,owned:[0,7],boost:SHIELD},5)
+  await guest.join(code,{car:4,owned:[0,4],boost:NITRO})
+  guest.ready()
+  await until(()=>host.canStart)
+  guest.mode(true)
+  await until(()=>errors.length===1)
+  assert.match(errors.pop(),/Only the host/)
+  host.mode(true)
+  await until(()=>guest.room.battle && !guest.me.ready)
+  guest.ready()
+  await until(()=>host.canStart)
+  host.start()
+  await until(()=>guest.room.phase==='loading')
+  host.loaded()
+  guest.loaded()
+  await until(()=>host.inRace && guest.inRace)
+  await until(()=>host.elapsed>.05 && guest.elapsed>.05,4500)
+  // The host leads on the opening straight so the guest can aim the gun.
+  await until(()=>{
+    host.frame({gas:1})
+    guest.frame({gas:guest.elapsed>.65?1:0})
+    return host.state.loot===ROCKET && guest.state.loot===GUN && host.rivals[0].state.loot===GUN
+  },7000)
+  assert.equal(host.state.boostType,SHIELD)
+  assert.equal(guest.state.boostType,NITRO)
+  host.frame({gas:1,powers:NITRO|ROCKET})
+  guest.frame({gas:1,powers:NITRO|ROCKET})
+  await until(()=>{
+    host.frame({gas:1})
+    guest.frame({gas:1})
+    return host.state.blocked>0 && guest.state.incoming>0 && guest.state.machineGun>0
+  })
+  assert.ok(host.state.shield>0 && guest.state.nitro>0)
+  assert.equal(guest.state.loot,0)
+  await until(()=>{
+    host.frame({gas:1})
+    guest.frame({gas:1})
+    return guest.state.armor===1 && host.rivals[0].state.armor===1
+  },2500)
+  assert.equal(host.state.armor,2)
+  assert.ok(guest.state.dist>40)
+  host.retire()
+  guest.retire()
+  await until(()=>guest.room.phase==='results')
+  host.rematch()
+  await until(()=>guest.room.phase==='lobby')
+  assert.ok(guest.room.battle)
+  assert.equal(guest.state,null)
+  assert.deepEqual(errors,[])
+})
+
 test('six synchronized drivers, predicted steering, single recovery, migration and rematch',async t=>{
   const {client,clients,errors}=await setup(t)
   const host=client()
   await host.create()
   for(let i=1;i<6;i++) {
     const guest=client()
-    await guest.join(host.room.code,{name:'Pilot '+i,car:i%4,paint:i})
+    await guest.join(host.room.code,{name:'Pilot '+i,car:i%4,paint:i,owned:[0,1,2,3],boost:NITRO})
     guest.ready()
   }
   const grid=clients.slice()
