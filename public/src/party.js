@@ -107,7 +107,7 @@ export class Party {
         if (joined) this.onClose(message)
         else reject(new Error(message))
       }
-      this._timer=setTimeout(()=>fail(this.Socket.hosted ? 'Party service timed out. Check your connection or request a new invite.' : 'Connection timed out. Check that the local server is running.'),8_000)
+      this._timer=setTimeout(()=>fail(this.Socket.hosted ? 'Party service timed out. Check your connection or request a new invite.' : 'Connection timed out. Check that the local server is running.'),this.Socket.hosted?15_000:8_000)
       socket.binaryType='arraybuffer'
       socket.onopen=()=>{ if (socket===this.ws) this._send({...hello,t:now()}) }
       socket.onerror=noop // The close event also covers failed handshakes.
@@ -122,6 +122,7 @@ export class Party {
               license.answer(m.nonce).then(answer=>{if(socket===this.ws)this._send({op:'answer',answer})})
             break
           case 'welcome':
+            if(this.room)return
             clearTimeout(this._timer)
             this._reject=null
             this.id=m.id

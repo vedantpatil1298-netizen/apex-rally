@@ -70,7 +70,7 @@ export class HostedSocket {
       auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
     })
     // Group clients with matching car, stage and battle support.
-    this.lobby=await this._channel('vedants-rally-discovery-v3',m=>this._discover(m))
+    this.lobby=await this._channel('vedants-rally-discovery-v4',m=>this._discover(m))
     if (this.readyState!==0) return
     this.readyState=1
     this.onopen()
@@ -145,20 +145,20 @@ export class HostedSocket {
   }
   async _join(host) {
     clearInterval(this.findTimer)
-    this.remoteHost=host
     const room=await this._channel('vedants-rally-'+this.hello.code+'-'+host,m=>this._receive(m))
     if (this.readyState!==1) return
     this.room=room
     this.lastHost=Date.now()
-    this._publish(room,{kind:'connect',from:this.id})
-    this._publish(room,{kind:'data',from:this.id,data:JSON.stringify(this.hello)})
+    const hello={kind:'hello',from:this.id,data:JSON.stringify(this.hello)}
+    this._publish(room,hello)
+    this.joinTimer=setInterval(()=>this._publish(room,hello),850)
     this._heartbeat()
   }
   _receive(m) {
     if (this.hostId) {
       if (typeof m.from!=='string' || !/^[a-f0-9]{32}$/.test(m.from)) return
       let peer=this.peers.get(m.from)
-      if (m.kind==='connect' && !peer && this.peers.size<6) {
+      if (m.kind==='hello' && !peer && typeof m.data==='string' && m.data.length<2048 && this.peers.size<6) {
         peer=this.server.connect(m.from,payload=>{
           if (ArrayBuffer.isView(payload)) {
             // The simulation sends the same full frame to every peer.
@@ -166,10 +166,18 @@ export class HostedSocket {
             this.lastPacket=payload
             queueMicrotask(()=>{ this.lastPacket=null })
             this._publish(this.room,{kind:'frame',data:Array.from(payload)})
-          } else this._publish(this.room,{kind:payload?.ping?'ping':'data',to:m.from,data:payload?.ping?null:payload})
+          } else {
+            if(typeof payload==='string'&&/^\{"op":"(?:welcome|challenge|error)"/.test(payload)){
+              peer.reply=payload
+            }
+            this._publish(this.room,{kind:payload?.ping?'ping':'data',to:m.from,data:payload?.ping?null:payload})
+          }
         })
         this.peers.set(m.from,peer)
         peer.once('close',()=>this.peers.delete(m.from))
+        peer.receive(m.data)
+      } else if(peer && m.kind==='hello' && peer.reply) {
+        this._publish(this.room,{kind:'data',to:m.from,data:peer.reply})
       } else if (peer && m.kind==='data' && typeof m.data==='string' && m.data.length<2048) peer.receive(m.data)
       else if (peer && m.kind==='pong') peer.emit('pong')
       else if (peer && m.kind==='leave') peer.close()
@@ -180,7 +188,10 @@ export class HostedSocket {
     } else if (m.to===this.id) {
       this.lastHost=Date.now()
       if (m.kind==='ping') this._publish(this.room,{kind:'pong',from:this.id})
-      else if (m.kind==='data') this._deliver(m.data)
+      else if (m.kind==='data'){
+        clearInterval(this.joinTimer)
+        this._deliver(m.data)
+      }
     } else if (m.kind==='alive') this.lastHost=Date.now()
   }
   _deliver(payload) {
@@ -205,6 +216,7 @@ export class HostedSocket {
     this.readyState=3
     clearInterval(this.findTimer)
     clearInterval(this.beat)
+    clearInterval(this.joinTimer)
     for (const peer of [...this.peers.values()]) peer.close()
     this.local?.close()
     this.dispose?.()
