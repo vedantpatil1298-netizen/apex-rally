@@ -53,7 +53,8 @@ export class Profiles {
   save(original){
     const d=this.data
     // A temporary garage must never become the next driver's equipment.
-    const value=original?{...d,...original}:d
+    const {admin,...progress}=d
+    const value=original?{...progress,...original}:progress
     try{localStorage.setItem(this.key,JSON.stringify(value))}
     catch(error){
       // Keep times, purchases and XP even if storage runs short for full replays.
