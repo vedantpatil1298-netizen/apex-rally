@@ -1,3 +1,4 @@
+import {CrashReplay} from './replay.js'
 import {nextCall} from './pace.js'
 import {makeTrack,step,spawn,DT,resolveCollisions} from './physics.js'
 import {cars,clamp,timeText,km} from './data.js'
@@ -179,6 +180,12 @@ const hud=(r,touch)=>`<div class="hud ${touch?'touch':''} ${r.battle?'combat':''
   <div class="hint" id="hint">${touch?'Hold ↑ to accelerate':readPad()?'<kbd>RT</kbd> Gas &nbsp; <kbd>LT</kbd> Brake &nbsp; <kbd>A</kbd> Handbrake &nbsp; <kbd>B</kbd> Recover &nbsp; <kbd>X</kbd> Camera':'<kbd>W A S D</kbd> Drive &nbsp; <kbd>Space</kbd> Handbrake &nbsp; <kbd>R</kbd> Recover &nbsp; <kbd>Esc</kbd> Menu'}</div>
   <div class="touchLeft">${touchButton('left',icon('back'),'Steer left')}${touchButton('right',icon('chev'),'Steer right')}</div>
   <div class="touchRight">${touchButton('slide','Drift','Handbrake')}${touchButton('brake',icon('down'),'Brake or reverse')}${touchButton('gas',icon('up'),'Accelerate')}</div>
+</div>
+<div id="replay" hidden>
+  <div class="film"><b>● &nbsp; REC</b><strong id="filmLabel"></strong></div>
+  <div class="crashCard"><small>CRASH REPORT</small><strong id="joke"></strong>
+    <b id="crashSpeed"></b><span id="respawn"></span></div>
+  <button data-do="recover">Skip <kbd>Enter</kbd></button>
 </div>`
 export class Race {
   constructor(p,audio,party=null,battle=false){
@@ -194,6 +201,7 @@ export class Race {
     this.ticks=0;this.elapsed=-3;this.remainder=0;this.lastCount=4
     this.noteIndex=0;this.call=-1;this.spoken=-1;this.lastSpeech=-10;this.notice=0;this.hits=0;this.penalty=0
     this.frames=0;this.total=0;this.lastHud=-1;this.anchor={}
+    this.replay=new CrashReplay()
     this.idle=neutral()
     this.paused=false;this.done=false
   }
@@ -230,7 +238,7 @@ export class Race {
       this.idle.handbrake=!this.idle.brake
     }
     const input=this.paused?this.idle:requested
-    if(input.powers)this.powerHud?.request(input.powers)
+    if(input.powers&&!this.a.crashLeft)this.powerHud?.request(input.powers)
     if(this.party){
       this.elapsed=this.party.elapsed
       this.a=this.party.frame(input)
@@ -260,6 +268,25 @@ export class Race {
     const a=this.a
     this.peak=Math.max(this.peak,a.speed)
     if(this.paused)return
+    const clip=this.replay
+    if(a.crashLeft && !clip.active){
+      clip.start(this.track,a,this.rivals)
+      this.crashed=true
+      this.audio.stopCall()
+      put(this.el.joke,clip.joke)
+      put(this.el.crashSpeed,Math.round(a.impactSpeed)+' KM/H AT IMPACT')
+      put(this.el.respawn,'Returning to '+clip.destination)
+    }else if(!a.crashLeft && clip.active){
+      clip.clear()
+      this.el.replay.hidden=true
+      this.el.speed.closest('.hud').hidden=false
+      this.world.camHeading=a.heading
+      this.world.camGrade=a.pitch
+      this.world.gaze=0
+      this.spoken=-1
+      this.call=-1
+      this.flash('Back on track · '+clip.destination)
+    }
     if(a.hits>this.hits){
       this.audio.cue('impact')
       this.hits=a.hits
@@ -268,6 +295,20 @@ export class Race {
         this.impact=this.g.canvas.animate([{filter:'grayscale(1) contrast(1.65)'},{filter:'grayscale(1) contrast(1)'}],500)
       }
     }
+    if(clip.active){
+      clip.sample(a.crashLeft)
+      const film=clip.phase==='film'
+      this.el.replay.hidden=clip.phase==='impact'
+      this.el.speed.closest('.hud').hidden=!this.el.replay.hidden
+      this.el.replay.dataset.phase=clip.phase
+      put(this.el.filmLabel,clip.slow?'SLOW MOTION':'CRASH REPLAY')
+      if(clip.hit&&!clip.sounded){clip.sounded=true;this.audio.cue('impact')}
+      this.audio.update(dt,film?clip.car:a)
+      if(clip.phase!=='message')this.draw(dt)
+      return
+    }
+    if(a.penalty>this.penalty)clip.clear()
+    clip.capture(a,this.rivals)
     if(a.penalty>this.penalty){this.flash('Recovery  +2 s');this.penalty=a.penalty;this.world.camHeading=a.heading}
     if(this.splits.length<2&&a.dist>=this.track.splits[this.splits.length]){
       this.splits.push(a.time+a.penalty)
@@ -280,6 +321,11 @@ export class Race {
     this.g.profile(dt)
   }
   draw(dt,back=false){
+    if(this.replay.active && this.replay.phase==='film'){
+      const r=this.replay
+      this.world.draw(r.car,dt*(r.slow?.435:1),0,r.rivals,false,r)
+      return
+    }
     this.world.draw(this.a,dt,this.p.view,this.rivals,back)
     if(this.el)this.el.speed.closest('.hud').classList.toggle('inside',this.p.view===3&&!back&&!this.a.wreck)
     if(this.el)this.el.speed.closest('.dial').hidden=this.p.view===3&&!back&&!this.a.wreck

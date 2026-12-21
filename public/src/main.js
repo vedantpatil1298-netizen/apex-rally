@@ -251,7 +251,7 @@ function finish(){
       if(best.ghost?.length&&best.ghostTime==null){
         best.ghostTime=best.time;best.ghostCar=best.car;best.ghostPaint=best.paint
       }
-      if(!r.party&&!r.battle&&!r.a.penalty&&time<ghostTime&&r.ticks<60000)
+      if(!r.party&&!r.battle&&!r.crashed&&!r.a.penalty&&time<ghostTime&&r.ticks<60000)
         Object.assign(best,{ghost:r.record,ghostTime:time,ghostCar:r.a.car,ghostPaint:r.paint})
       if(stats.pb)Object.assign(best,{time,car:r.a.car,paint:r.paint})
       audio.cue(stats.pb?'record':'finish');save()
@@ -489,6 +489,7 @@ function shortcut(code){
       const power=powers.find((p,i)=>code==='Key'+p.key||code==='Digit'+(i+1))
       if(power)return handle('power:'+power.id)
     }
+    if(code==='Enter'&&race?.replay.active)return handle('recover')
     const action={KeyR:'recover',KeyC:'camera',KeyP:'pause'}[code]
     if(action)handle(action);return
   }

@@ -97,7 +97,7 @@ export function collectBattery(track,a){
 export function rocketTarget(field,driver){
   let target=null,range=180
   for(const other of field){
-    if(other===driver || other.finished || other.wreck || other.attacker)continue
+    if(other===driver || other.finished || other.crashLeft || other.wreck || other.attacker)continue
     const gap=Math.abs(other.dist-driver.dist)
     if(gap<=range){range=gap;target=other}
   }
@@ -111,7 +111,7 @@ function strike(target,source){
     return
   }
   // A single blast can break only one segment, even inside a cluster of mines.
-  if(target.hit || target.wreck)return
+  if(target.crashLeft || target.hit || target.wreck)return
   target.hit=.6
   if(source && !source.finished)source.directHit=.6
   target.armor--
@@ -130,12 +130,12 @@ function strike(target,source){
 // including disconnects, so an in-flight rocket cannot switch targets.
 export function resolveBattle(field){
   for(const a of field){
-    if(a.finished || a.wreck)continue
+    if(a.finished || a.crashLeft || a.wreck)continue
     if(a.machineGun>0){
       let victim=null,range=90
       const dx=Math.sin(a.heading),dz=-Math.cos(a.heading)
       for(const other of field){
-        if(other===a||other.finished||other.wreck)continue
+        if(other===a||other.finished||other.crashLeft||other.wreck)continue
         const x=other.x-a.x,z=other.z-a.z,along=x*dx+z*dz
         if(along>0 && along<range && Math.abs(x*dz-z*dx)<2.4+along*.14){
           victim=other;range=along
@@ -164,7 +164,7 @@ export function resolveBattle(field){
     }
     if(!driver.mine)continue
     for(const other of field){
-      if(other===driver || other.finished || other.wreck || other.jumpHeight>.55)continue
+      if(other===driver || other.finished || other.crashLeft || other.wreck || other.jumpHeight>.55)continue
       if(Math.abs(driver.mineDist-other.dist)>1.3 || Math.abs(driver.mineLane-other.offset)>1.55)continue
       driver.mine=0
       strike(other,driver)

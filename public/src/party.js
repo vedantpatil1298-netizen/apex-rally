@@ -328,7 +328,7 @@ export class Party {
         step(this.track,right.state,a.command)
       }
       const f=Math.max(0,Math.min(1,(target-left.tick)/Math.max(1,right.tick-left.tick)))
-      if (left.state.penalty!==right.state.penalty) {
+      if ((left.state.crashLeft && !right.state.crashLeft) || left.state.penalty!==right.state.penalty) {
         Object.assign(a.state,right.state)
         continue
       }

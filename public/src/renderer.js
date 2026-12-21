@@ -181,6 +181,18 @@ class Dust {
       this.free=(i+1)%this.count
     }
   }
+  burst(a){
+    for(let j=0;j<18;j++){
+      const i=this.free
+      const side=Math.random()*2-1
+      this.pos.setXYZ(i,a.x+1.65*sin(a.heading)+side*cos(a.heading),a.y+a.jumpHeight+.16,a.z-1.65*cos(a.heading)+side*sin(a.heading))
+      this.size.setX(i,.4+Math.random()*.5)
+      this.life[i]=.55+Math.random()*.4
+      this.strength[i]=.55
+      this.drift[i]=side*6
+      this.free=(i+1)%this.count
+    }
+  }
   update(dt,height){
     this.points.material.uniforms.scale.value=height
     for(let i=0;i<this.count;i++){
@@ -295,7 +307,7 @@ class Stage {
     const shake=sin(a.time*66)*vibration
     car.update(dt,a.speed,a.steer,a.brake,a.bodyPitch,a.bodyRoll+shake*.007,a.heave+shake*.014)
   }
-  draw(a,dt,view=0,rivals=[],lookBack=false){
+  draw(a,dt,view=0,rivals=[],lookBack=false,replay=null){
     const {camera:cam,renderer,level}=this.g
     this.scenery.update(a,level,dt)
     this.scene.fog.density=[.0095,.0069,.0052][level]
@@ -349,9 +361,24 @@ class Stage {
       this.place(other,state,dt)
       if(emit && !r.ghost && !state.jumpHeight && d>-5&&d<46)this.dust.emit(state)
     }
+    if(replay?.hit&&!replay.burst){
+      this.dust.burst(a)
+      replay.burst=true
+    }
     this.dust.update(dt,renderer.domElement.height)
-    this.marks.update(a)
+    if(!replay)this.marks.update(a)
     this.effects?.draw(a,this.car,rivals,this.racers)
+    if(replay){
+      // Fixed roadside tripod panning with the actual pre-impact trajectory.
+      const p=replay.camera
+      cam.position.set(p.x,p.y,p.z)
+      cam.lookAt(a.x,a.y+a.jumpHeight+.72,a.z)
+      const distance=Math.hypot(p.x-a.x,p.z-a.z)
+      cam.fov=clamp(2*Math.atan((2.7+distance*.077)/distance/max(.43,min(1,cam.aspect)))*180/PI,17,88)
+      cam.updateProjectionMatrix()
+      renderer.render(this.scene,cam)
+      return
+    }
     const v=max(0,a.speed)
     const velHeading=a.heading+Math.atan2(a.side,max(v,8))*.62
     const diff=wrap(velHeading-this.camHeading)

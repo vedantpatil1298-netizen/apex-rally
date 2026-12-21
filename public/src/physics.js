@@ -3,6 +3,7 @@
 import {stages,cars,clamp} from './data.js'
 import {battleState,updatePowers,collectBattery} from './battle.js'
 export const DT=0.01
+export const CRASH_SECONDS=5.4
 const {sin,cos,atan,abs,min,max,sign,tanh,sqrt,PI}=Math
 const mix=(a,b,t)=>a+(b-a)*t
 const approach=(x,target,rate)=>x+(target-x)*min(1,rate*DT)
@@ -124,20 +125,33 @@ export function spawn(track,carId=0,slot=0,withPowers=track.battle){
   const row=slot?min(2,Math.floor((slot-1)/2)):0
   const a={car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
-    brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
+    brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,crashLeft:0,checkpoint:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
     jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
     pitch:0,roll:0,heave:0,vertical:0,penalty:0,finished:0,time:0,resetWait:0,stopped:0}
   if(withPowers)Object.assign(a,battleState(slot||1))
   position(track,a)
   return a
 }
-function recover(track,a) {
-  const time=a.time,penalty=a.penalty,dist=max(0,a.dist),hits=a.hits
+function recover(track,a,crashed=false) {
+  const {time,penalty,hits,checkpoint}=a
+  const dist=crashed?checkpoint:max(0,a.dist)
   // Manual recovery must not restore armor or clear pending attacks.
   Object.assign(a,spawn(track,a.car,0,false))
   if(a.nitro!==undefined)a.nitro=0
-  a.dist=dist;a.time=time;a.penalty=penalty+2;a.hits=hits;a.resetWait=1
+  a.checkpoint=checkpoint
+  a.dist=dist;a.time=time;a.penalty=penalty+(crashed?0:2);a.hits=hits;a.resetWait=1
   position(track,a);a.heading=road.h
+}
+
+// Only the component of velocity lost into the obstacle counts. A fast
+// scrape or a small bump from behind should never send a driver back.
+function hardHit(a,deltaV){
+  const speed=Math.hypot(a.speed,a.side)*3.6
+  if(deltaV<16 || speed<70 || a.crashLeft)return
+  a.crashLeft=CRASH_SECONDS
+  a.impactSpeed=speed
+  a.resetWait=CRASH_SECONDS
+  if(a.nitro!==undefined)a.machineGun=a.nitro=a.fire=0
 }
 
 function impact(a,closingSpeed){
@@ -177,6 +191,18 @@ export function step(track,a,input) {
   a.landing=max(0,a.landing-DT*3)
   a.impact=max(0,a.impact-2.8*DT)
   const withPowers=a.nitro!==undefined
+  // The host and local prediction advance the same crash clock. Other
+  // racers continue normally while the driver watches or skips playback.
+  if(a.crashLeft){
+    if(withPowers)updatePowers(track,a,{},DT)
+    a.crashLeft=max(0,a.crashLeft-DT)
+    a.speed=a.side=a.yaw=a.pitchRate=a.rollRate=0
+    a.bodyPitch*=.9;a.bodyRoll*=.9
+    a.throttle=0;a.rpm=930
+    if(a.crashLeft<1e-6 || input.reset)recover(track,a,true)
+    else position(track,a)
+    return
+  }
   if(withPowers && !updatePowers(track,a,input,DT)){
     a.jumpHeight=a.jumpVelocity=0
     position(track,a)
@@ -300,8 +326,11 @@ export function step(track,a,input) {
     const square=clamp((hit/max(1,Math.hypot(a.speed,a.side))-.54)/.42,0,1)
     const tangent=(a.speed*cos(d)-a.side*sin(d))*max(.5,1-hit*.024)*(1-square)
     const normal=outSpeed-sideSign*hit*(1+.14*(1-square))
-    a.speed=tangent*cos(d)+normal*sin(d)
-    a.side=normal*cos(d)-tangent*sin(d)
+    const forward=tangent*cos(d)+normal*sin(d)
+    const sideways=normal*cos(d)-tangent*sin(d)
+    hardHit(a,Math.hypot(a.speed-forward,a.side-sideways))
+    a.speed=forward
+    a.side=sideways
     a.pitchRate-=min(.88,hit*.045)
     a.rollRate+=sideSign*min(.56,hit*.036)
     a.yaw=clamp(a.yaw-sideSign*min(.48,hit*.055),-1.85,1.85)
@@ -321,7 +350,10 @@ export function step(track,a,input) {
   a.vertical+=((bump-a.heave)*245-a.vertical*16)*DT
   a.heave+=a.vertical*DT
   if(airborne)flight(track,a,worldY,ds)
-  if(track.battle && withPowers)collectBattery(track,a)
+  if(a.crashLeft)a.dist=min(a.dist,track.length-.001)
+  if(a.dist>=track.splits[1])a.checkpoint=track.splits[1]
+  else if(a.dist>=track.splits[0])a.checkpoint=max(a.checkpoint,track.splits[0])
+  if(!a.crashLeft && track.battle && withPowers)collectBattery(track,a)
   if(a.dist>=track.length){
     a.time-=DT*(a.dist-track.length)/max(ds,1e-9)
     a.dist=track.length;a.finished=1
@@ -379,6 +411,8 @@ function collide(track,a,b){
     const inertiaA=3*invA/(halfA*halfA+width*width)
     const inertiaB=3*invB/(halfB*halfB+width*width)
     const impulse=1.14*closing/(invA+invB+arm*arm*(inertiaA+inertiaB))
+    hardHit(a,impulse*invA)
+    hardHit(b,impulse*invB)
     a.speed-=impulse*invA*forwardA
     a.side-=impulse*invA*rightA
     b.speed+=impulse*invB*forwardB
@@ -399,6 +433,7 @@ export function resolveCollisions(track,field){
       const b=field[j]
       if(!b || b.finished || b.wreck || b.resetWait)continue
       collide(track,a,b)
+      if(a.crashLeft)break
     }
   }
 }
