@@ -9,9 +9,9 @@ test('each course has real crests that launch a fast car and let it land smoothl
     assert.ok(track.jumps.length>0)
     for(const crest of track.jumps){
       const car=spawn(track)
-      car.dist=crest-16
+      car.dist=crest-12
       car.heading=track.at(crest).h
-      car.speed=28
+      car.speed=110/3.6
       let peak=0
       for(let i=0;i<250;i++){
         const previousHeight=car.y+car.jumpHeight
@@ -26,9 +26,28 @@ test('each course has real crests that launch a fast car and let it land smoothl
         }
         peak=Math.max(peak,car.jumpHeight)
       }
-      assert.ok(peak>.5,stage.name+' at '+crest+' m')
+      assert.ok(peak>.08,stage.name+' at '+crest+' m')
       assert.equal(car.jumpHeight,0)
       assert.ok(car.landing>0 && car.vertical<0)
+    }
+  }
+})
+
+test('crest lifts stay modest across rally speeds',()=>{
+  for(const stage of stages){
+    const track=makeTrack(stage.id)
+    for(const speed of [110,150,210])for(const crest of track.jumps){
+      const car=spawn(track)
+      car.dist=crest-12
+      car.heading=track.at(car.dist).h
+      car.speed=speed/3.6
+      let peak=0
+      for(let i=0;i<200 && car.dist<crest+45;i++){
+        step(track,car,{})
+        peak=Math.max(peak,car.jumpHeight)
+      }
+      assert.ok(peak>.08)
+      assert.ok(peak<(speed===210?2.5:1),`${stage.name}: ${speed} km/h lifted ${peak} m`)
     }
   }
 })
@@ -46,8 +65,8 @@ test('slow cars stay grounded and airborne steering cannot redirect a jump',()=>
   const fast=spawn(track)
   fast.dist=track.jumps[0]-16
   fast.speed=30
-  for(let i=0;i<100 && fast.jumpHeight<.2;i++)step(track,fast,{})
-  assert.ok(fast.jumpHeight>.1)
+  for(let i=0;i<100 && fast.jumpHeight<.12;i++)step(track,fast,{})
+  assert.ok(fast.jumpHeight>.08)
   const free={...fast}
   for(let i=0;i<20;i++){
     step(track,free,{})

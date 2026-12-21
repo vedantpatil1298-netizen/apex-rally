@@ -648,3 +648,8 @@ select{font-size:.88rem;max-width:48%;padding:.58rem .62rem}
 .boostRow .btn{flex-shrink:0}
 .boostRow .ico{color:var(--gold)}
 .powerDock .car{--power:#78ec8d}
+
+.inside .hint{display:none}
+@media (min-aspect-ratio: 6/5){
+  .inside:not(.touch) .powerDock{left:auto;right:3vw;transform:none;bottom:2vh}
+}

@@ -1,3 +1,4 @@
+import {createPassenger} from './passenger.js'
 import * as T from '../vendor/three.js'
 import {cars, paints, clamp} from './data.js'
 import {Batch, canvasMap, disposeTree, sides, tau} from './carGeometry.js'
@@ -15,49 +16,47 @@ function buildCabin(root,paint,accent) {
   const dash=new Batch()
   const box=(x,y,z,w,h,d,color)=>dash.box(onPlane(x,y,z),[w*z,h*z,d],color)
   const bar=(x1,y1,x2,y2,z,w,color)=>dash.bar(onPlane(x1,y1,z),onPlane(x2,y2,z),w*z,color)
-  // The bonnet, its two raised shoulders, and the lip below the glass.
-  for(const side of sides){
-    const pt=(x,y,d)=>onPlane(side*x,y,d)
-    dash.face([pt(0,-.374,1.54),pt(.78,-.366,1.54),pt(1.56,-.506,.91),pt(0,-.504,.91)],paint,2)
-    dash.face([pt(.64,-.357,1.54),pt(.79,-.335,1.54),pt(1.21,-.47,.92),pt(.92,-.46,.92)],paint,2)
-    bar(side*.675,-.368,side*.998,-.48,.896,.008,accent)
-    // Twin wiper blades and the angled linkage at the bottom of the glass.
-    bar(side*.041,-.388,side*.876,-.421,.852,.009,black)
-    bar(side*.701,-.444,side*.419,-.404,.849,.012,gunmetal)
-    dash.face([pt(.31,-.423,.78),pt(3.12,-.467,.78),pt(3.12,-.587,.59),pt(.36,-.555,.59)],gunmetal,2)
-    dash.face([pt(.31,-.553,.59),pt(3.12,-.587,.59),pt(3.12,-1.56,.53),pt(.26,-1.56,.53)],rubber,3)
-    bar(side*.456,-.495,side*1.173,-.508,.561,.026,black)
-    bar(side*.455,-.491,side*1.169,-.504,.551,.006,gunmetal)
-    bar(side*.388,-.562,side*2.86,-.606,.566,.012,accent)
-    // Slotted ventilation grilles with a silver tab.
-    box(side*.655,-.723,.54,.455,.213,.015,black)
-    for(let k=0;k<5;k++)box(side*.655,-.646-.037*k,.521,.417,.014,.01,gunmetal)
-    box(side*.685,-.713,.503,.078,.031,.009,alloy)
-    box(side*1.146,-.753,.521,.477,.232,.015,gunmetal)
-    box(side*1.146,-.742,.511,.449,.208,.013,black)
-    for(let i=0;i<5;i++){
-      const x=side*(.98+.084*i)
-      box(x,-.684,.504,.054,.013,.005,[accent,0xea4830,alloy][i%3])
-      box(x,-.754,.498,.046,.075,.012,i===1?0xe3481f:gunmetal)
-      box(x,-.734,.488,.029,.018,.007,alloy)
-    }
-    // The dash hood slopes down over the removable instrument unit.
-    dash.face([pt(.276,-.329,.69),pt(.35,-.352,.691),pt(.433,-.556,.658),pt(.348,-.645,.644)],gunmetal,3)
+  // The steering column is left of the bonnet centreline.
+  const face=(points,c)=>dash.face(points.map(p=>onPlane(...p)),c,3)
+  face([[-.49,-.157,1.45],[.91,-.157,1.45],[1.51,-.31,.91],[-.66,-.31,.91]],paint)
+  face([[.16,-.06,1.41],[.58,-.06,1.41],[.68,-.21,.94],[-.035,-.21,.94]],paint)
+  bar(-.49,-.22,.23,-.22,.83,.014,black)
+  bar(.38,-.22,1.08,-.22,.83,.014,black)
+  face([[-.66,-.205,.81],[3,-.205,.81],[3,-.38,.62],[-.91,-.38,.62]],0x41424a)
+  face([[-.91,-.38,.62],[3,-.38,.62],[3,-1.6,.58],[-2.65,-1.6,.58]],0x272933)
+  face([[-.66,-.205,.82],[-.86,-.33,.64],[-2.6,-1.43,.45],[-2.6,-1,.52]],0x131620)
+  bar(-.66,-.226,-2.1,-.91,.56,.03,alloy)
+  bar(-.7,-.32,-1.58,-1.12,.51,.053,paint)
+  bar(-.82,-.56,-1.12,-.79,.481,.044,black)
+  dash.tube(onPlane(-.75,-.18,.92),onPlane(-.89,-.13,.95),.019,paint)
+  dash.tube(onPlane(-.89,-.13,.96),onPlane(-.89,-.13,.935),.095,paint,14)
+  dash.tube(onPlane(-.89,-.13,.933),onPlane(-.89,-.13,.93),.078,0x86adbd,14)
+  // Instrument binnacle, toggle bank, vents and sequential lever.
+
+  box(.656,-.671,.567,.355,.58,.014,alloy)
+  box(.656,-.665,.551,.325,.54,.01,gunmetal)
+  for(const x of [.578,.734]){
+    for(const [d,r,c] of [[.54,.07,alloy],[.531,.058,black]])
+      dash.tube(onPlane(x,-.49,d),onPlane(x,-.49,d-.006),r*d,c,18)
+    for(let i=-2;i<=2;i++)bar(x-.046,-.49+i*.016,x+.046,-.49+i*.016,.52,.008,alloy)
   }
-  box(0,-.85,.69,.742,1.031,.027,rubber)
-  box(0,-.355,.633,.702,.039,.026,gunmetal)
-  box(0,-.47,.623,.672,.225,.019,black)
-  for(const x of [-.319,.319])for(const y of [-.386,-.556])
-    dash.tube(onPlane(x,y,.603),onPlane(x,y,.597),.0045,alloy,6)
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+    const x=.537+i*.078,y=-.65-j*.082
+    box(x,y,.536,.06,.065,.005,black)
+    dash.tube(onPlane(x,y,.528),onPlane(x,y+.014,.512),.009,[0xff4933,alloy,0xffb31f][(i+j)%3],8)
+  }
+  bar(.68,-1.14,.646,-.67,.465,.044,alloy)
+  bar(.646,-.75,.64,-.53,.459,.075,black)
+  bar(.64,-.54,.64,-.51,.458,.076,paint)
   dash.attach(root,cabinMaterial(),false,false)
 
   // A-pillar spacing follows the viewport, independent of the dash width.
   const cage=new Batch()
   for(const side of sides){
-    const foot=onPlane(side*1.08,-.558,.687), top=onPlane(side*.794,1.17,.318)
-    cage.bar(foot,top,.086,rubber,.105)
-    cage.tube(onPlane(side*1.026,-.501,.617),onPlane(side*.755,.968,.276),.019,paint,8)
-    cage.bar(onPlane(side*.997,-.49,.586),onPlane(side*.722,.968,.262),.007,gunmetal)
+    const foot=onPlane(side*1.12,-.65,.687), top=onPlane(side*.51,1.17,.318)
+    cage.bar(foot,top,.055,rubber,.066)
+    cage.tube(onPlane(side*1.066,-.63,.617),onPlane(side*.51,.968,.276),.019,paint,8)
+    cage.bar(onPlane(side*1.037,-.63,.586),onPlane(side*.5,.968,.262),.007,gunmetal)
   }
   cage.box([0,.322,-.296],[.93,.083,.031],black)
   cage.tube([-.283,.261,-.272],[.283,.261,-.272],.014,paint,8)
@@ -100,72 +99,111 @@ function steeringWheel(root,accent) {
     batch.tube([x,y,.043],[x,y,.051],.006,alloy,6)
   }
   for(const s of sides)batch.bar([s*.039,.022,.048],[0,-.026,.048],.014,accent,.014)
+  // Red leather gloves wrap around the rim and turn with it.
+  for(const side of sides){
+    const hand=[side*.299,.024,.018]
+    batch.box(hand,[.094,.133,.088],0xb01221,[0,0,-side*.28])
+    for(let i=0;i<4;i++){
+      const y=.068-i*.029
+      batch.tube([side*.315,y,.066],[side*.25,y-.015,.05],.016,0xee2523,8)
+    }
+    batch.tube([side*.315,.004,.072],[side*.264,.086,.066],.022,0x940d19,9)
+    batch.tube([side*.31,.007,.036],[side*.402,-.12,.061],.061,0xe02125,10,.098)
+    batch.tube([side*.369,-.075,.056],[side*.397,-.115,.06],.095,black,10,.106)
+    batch.tube([side*.399,-.119,.06],[side*.65,-.56,.1],.096,0x222c46,12,.144)
+    batch.bar([side*.327,.01,.095],[side*.37,-.046,.13],.019,0xeeeeee)
+  }
   const pivot=new T.Group()
-  pivot.position.set(...onPlane(0,-.912,.446))
+  pivot.position.set(...onPlane(0,-.947,.388))
   pivot.rotation.x=-.102
-  pivot.scale.setScalar(.446)
+  pivot.scale.setScalar(.55)
   root.add(pivot)
   return batch.attach(pivot,cabinMaterial(),false,false)
 }
 
 function instruments(root) {
-  // One small texture for the speed readout, gear and shift lights. Only
-  // upload a frame when at least one displayed value has changed.
-  const map=canvasMap(384,112,()=>{})
+  const surround=new Batch()
+  surround.box(onPlane(0,-.35,.615),[.59,.323,.022],gunmetal)
+  surround.box(onPlane(0,-.35,.604),[.56,.296,.012],black)
+  surround.attach(root,cabinMaterial(),false,false)
+  const map=canvasMap(768,384,()=>{})
   map.generateMipmaps=false
   map.minFilter=T.LinearFilter
   const ctx=map.image.getContext('2d')
-  const panel=new T.Mesh(new T.PlaneGeometry(.601*.595,.177*.595),new T.MeshBasicMaterial({map,fog:false}))
-  panel.position.set(...onPlane(0,-.47,.595))
+  const panel=new T.Mesh(new T.PlaneGeometry(.9*.585,.45*.585),new T.MeshBasicMaterial({map,fog:false}))
+  panel.position.set(...onPlane(0,-.35,.585))
   root.add(panel)
-  let lastSpeed=-1, lastGear, lastRpm
-  return state=>{
-    const speed=Math.round(Math.abs(state.speed)*3.6)
-    const gear=state.gear<0?'R':state.gear
-    const rpm=Math.round(clamp(state.rpm/7800,0,1)*18)
-    if(speed===lastSpeed && gear===lastGear && rpm===lastRpm)return
-    lastSpeed=speed
-    lastGear=gear
-    lastRpm=rpm
-    ctx.fillStyle='#090f18'
-    ctx.fillRect(0,0,384,112)
-    for(let i=0;i<18;i++){
-      ctx.fillStyle=i>=rpm?'#283241':i<10?'#34ecb4':i<15?'#ffca42':'#ff4c48'
-      ctx.fillRect(5+i*21,4,17,12)
+  const face=document.createElement('canvas')
+  face.width=768;face.height=384
+  const g=face.getContext('2d')
+  g.fillStyle='#080a0e';g.fillRect(0,0,768,384)
+  g.textAlign='center';g.textBaseline='middle'
+  const dials=[[139,211,120,240,40,'KM/H'],[386,182,144,8,1,'RPM × 1000'],[637,211,106,4,1,'BOOST']]
+  for(const [x,y,r,max,step,unit] of dials){
+    for(const [radius,color] of [[r,'#343844'],[r-7,'#b7bcc0'],[r-13,'#0c1016']]){
+      g.fillStyle=color;g.beginPath();g.arc(x,y,radius,0,tau);g.fill()
     }
-    ctx.fillStyle='#ffcb3a'
-    ctx.fillRect(7,26,81,82)
-    ctx.textAlign='center'
-    ctx.textBaseline='middle'
-    ctx.font='900 66px Arial, sans-serif'
-    ctx.fillStyle='#101727'
-    ctx.fillText(gear,47,71)
-    ctx.font='italic 900 92px Arial, sans-serif'
-    ctx.fillStyle='#f8fcff'
-    ctx.fillText(speed,193,73,170)
-    ctx.fillStyle='#a9bcce'
-    ctx.font='800 27px Arial, sans-serif'
-    ctx.fillText('KM/H',334,76)
+    for(let i=0;i<=max/step*5;i++){
+      const t=i/(max/step*5),a=(.77+t*1.46)*Math.PI
+      const dx=Math.cos(a),dy=Math.sin(a)
+      g.strokeStyle=t>.84?'#ff492c':'#f5f2db';g.lineWidth=i%5?2:5
+      g.beginPath();g.moveTo(x+dx*(r-17),y+dy*(r-17))
+      g.lineTo(x+dx*(r-(i%5?24:33)),y+dy*(r-(i%5?24:33)));g.stroke()
+      if(i%5===0){
+        g.fillStyle='#fff9e9';g.font='bold '+Math.round(.196*r)+'px Arial'
+        g.fillText(i*step/5,x+dx*(r-51),y+dy*(r-51))
+      }
+    }
+    g.font='bold 14px Arial';g.fillStyle='#cccfd3';g.fillText(unit,x,y+r*.45)
+  }
+  let last=''
+  return state=>{
+    const speed=Math.round(Math.abs(state.speed)*3.6),rpm=Math.round(state.rpm/80)
+    const boost=Math.round((state.throttle||0)*20)
+    const key=[speed,rpm,boost,state.gear].join()
+    if(key===last)return
+    last=key
+    ctx.drawImage(face,0,0)
+    for(let i=0;i<3;i++){
+      const [x,y,r]=dials[i],v=[speed/240,rpm/100,boost/20][i]
+      const angle=(.77+1.46*clamp(v,0,1))*Math.PI
+      ctx.strokeStyle='#ff3927';ctx.lineWidth=6
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+Math.cos(angle)*(r-27),y+Math.sin(angle)*(r-27));ctx.stroke()
+      ctx.fillStyle='#c4c5c8';ctx.beginPath();ctx.arc(x,y,12,0,tau);ctx.fill()
+    }
+    ctx.textAlign='center';ctx.font='bold 28px monospace';ctx.fillStyle='#ffcd64'
+    ctx.fillText(speed,139,301)
+    ctx.fillText(state.gear<0?'R':state.gear,386,280)
+    for(let i=0;i<7;i++){
+      ctx.beginPath();ctx.arc(264+i*40,16,11,0,tau)
+      ctx.fillStyle=rpm>40+i*8?(i<4?'#65fd95':i<6?'#ffdc45':'#ff4428'):'#24313a'
+      ctx.fill()
+    }
     map.needsUpdate=true
   }
 }
 
-export function createCockpit(camera,carId,paintId) {
-  const root=new T.Group()
+export function createCockpit(camera,carId,paintId,track) {
+  const root=new T.Group(),driver=new T.Group()
+  root.add(driver)
   const spec=cars[carId]
-  const paint=paints[paintId]?.color || spec.color
+  const paint=paints[paintId]?.color||spec.color
   const accent=new T.Color(spec.stripe)
-  if(accent.r+accent.g+accent.b<.22)accent.set(paint)
   const cage=buildCabin(root,paint,accent)
-  const wheel=steeringWheel(root,accent)
-  const updateInstruments=instruments(root)
+  const wheel=steeringWheel(driver,accent)
+  const updateInstruments=instruments(driver)
+  const passenger=createPassenger(root)
   camera.add(root)
   function update(state){
     const scale=Math.tan(camera.fov*Math.PI/360)
     root.scale.set(scale,scale,1)
-    cage.scale.x=camera.aspect
-    wheel.rotation.z=-clamp(state.steer*5.2,-2.45,2.45)
+    cage.scale.x=camera.aspect*.79
+    const fit=clamp(camera.aspect/1.32,.52,1)
+    driver.scale.set(fit,fit,1)
+    driver.position.y=-(1-fit)*.36
+    wheel.rotation.z=-clamp(state.steer*3.7,-1.12,1.12)
     updateInstruments(state)
+    passenger(state,track.notes.find(n=>n.at>=state.dist),camera.aspect)
   }
   return {root,update,dispose:()=>disposeTree(root)}
 }

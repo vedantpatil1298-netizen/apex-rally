@@ -312,7 +312,7 @@ class Stage {
     this.car.root.visible=!a.wreck && !close
     if(driver && !this.cockpit){
       this.scene.add(cam)
-      this.cockpit=createCockpit(cam,a.car,this.paint)
+      this.cockpit=createCockpit(cam,a.car,this.paint,this.t)
     }
     if(this.cockpit)this.cockpit.root.visible=driver && !a.wreck
     if(this.lamp){
@@ -365,7 +365,7 @@ class Stage {
     const vibration=roadShake(a)
     const rattle=vibration*(.67*sin(a.time*54)+.33*sin(a.time*75))
     const landing=sin(a.time*39)*a.landing
-    const bump=a.heave*.48+sin(a.time*83)*a.impact*.057+rattle*.047+landing*.079
+    const bump=a.heave*.48+sin(a.time*83)*a.impact*.057+rattle*.047+landing*.038
     const up=driver?1.24:close?1.36:wide?3.74:2.67
     this.t.at(a.dist+(lookBack?back:-back),this.road)
     const ground=max(a.y-this.camGrade*back*(lookBack?-1:1),this.road.y-.52)
@@ -381,8 +381,8 @@ class Stage {
     cam.position.x+=dx;cam.position.z+=dz
     this.t.at(a.dist+(lookBack?-14:14),this.road)
     const grade=clamp((this.road.y-a.y-lift)/14,-.205,.15)
-    const angle=driver?.068:close?.049:wide?.217:.173
-    const tilt=angle-grade*.78-this.camGrade*.22*(lookBack?-1:1)+rattle*.003+landing*.005
+    const angle=driver?.155:close?.049:wide?.217:.173
+    const tilt=angle-grade*.78-this.camGrade*.22*(lookBack?-1:1)+rattle*.003+landing*.002
     const center=18/max(back+1,1)
     this.point.set(cam.position.x+sx*18-dx*center,cam.position.y-tilt*18,cam.position.z+sz*18-dz*center)
     cam.lookAt(this.point)

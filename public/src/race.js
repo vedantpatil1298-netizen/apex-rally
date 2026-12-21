@@ -1,3 +1,4 @@
+import {nextCall} from './pace.js'
 import {makeTrack,step,spawn,DT,resolveCollisions} from './physics.js'
 import {cars,clamp,timeText,km} from './data.js'
 import {icon,square,esc} from './ui.js'
@@ -191,7 +192,7 @@ export class Race {
     this.paint=party?.me.paint??p.paints[p.car]
     this.peak=0;this.record=[];this.splits=[];this.point={}
     this.ticks=0;this.elapsed=-3;this.remainder=0;this.lastCount=4
-    this.noteIndex=0;this.call=-1;this.notice=0;this.hits=0;this.penalty=0
+    this.noteIndex=0;this.call=-1;this.spoken=-1;this.lastSpeech=-10;this.notice=0;this.hits=0;this.penalty=0
     this.frames=0;this.total=0;this.lastHud=-1;this.anchor={}
     this.idle=neutral()
     this.paused=false;this.done=false
@@ -280,6 +281,7 @@ export class Race {
   }
   draw(dt,back=false){
     this.world.draw(this.a,dt,this.p.view,this.rivals,back)
+    if(this.el)this.el.speed.closest('.hud').classList.toggle('inside',this.p.view===3&&!back&&!this.a.wreck)
     if(this.el)this.el.speed.closest('.dial').hidden=this.p.view===3&&!back&&!this.a.wreck
   }
   flash(message){
@@ -315,8 +317,16 @@ export class Race {
     this.powerHud?.update()
     while(this.noteIndex>0&&a.dist<track.notes[this.noteIndex-1].end-18)this.noteIndex--
     while(this.noteIndex<track.notes.length&&a.dist>track.notes[this.noteIndex].end-16)this.noteIndex++
+    if(this.elapsed-this.lastSpeech>=1.28){
+      const index=nextCall(track,a,this.spoken)
+      if(index>=0){
+        this.spoken=index
+        this.lastSpeech=this.elapsed
+        if(this.p.voice&&!this.p.muted&&this.p.volume)this.audio.call(track.notes[index])
+      }
+    }
     const note=track.notes[this.noteIndex]
-    e.note.hidden=this.elapsed<.5 || !note || note.at-a.dist>145
+    e.note.hidden=this.elapsed<.5 || !note || note.at-a.dist>clamp(a.speed*2.6,22,145)&&this.spoken<this.noteIndex&&this.call!==this.noteIndex
     if(note&&!e.note.hidden){
       const distance=Math.max(0,note.at-a.dist)
       if(this.call!==this.noteIndex){
@@ -326,7 +336,7 @@ export class Race {
         e.note.style.setProperty('--note',clr)
         e.arc.setAttribute('d',note.grade<=2?'M9 50 V18 H43':note.grade<5?'M9 50 Q9 18 36 18 H43':'M8 50 Q20 18 43 18')
         put(e.grade,pace[note.grade])
-        if(this.p.voice&&!this.p.muted&&this.p.volume)this.audio.call(note)
+
       }
       // Warn early enough to slow down, allowing for driver reaction time.
       const braking=(a.speed*a.speed-(note.target/3.6)**2)/(14*track.cfg.mu)+a.speed*.48

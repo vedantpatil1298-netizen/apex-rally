@@ -18,7 +18,7 @@ const jumpCrests=[
   [88,488,1044,1930],
   [56,650,1124,1508,2068]
 ]
-const jumpRun=16
+const jumpRun=10
 
 export function makeTrack(stageId,battle=false) {
   const cfg=stages[stageId]
@@ -42,7 +42,7 @@ export function makeTrack(stageId,battle=false) {
     const base=elevation(d)
     for(const crest of jumps){
       const delta=abs(d-crest)
-      if(delta<jumpRun)return base+.82*(1+cos(PI*delta/jumpRun))
+      if(delta<jumpRun)return base+.22*(1+cos(PI*delta/jumpRun))
     }
     return base
   }
