@@ -358,7 +358,11 @@ class Stage {
     this.camHeading+=diff*(1-exp(-dt*7.7))
     this.camGrade=ease(this.camGrade,a.pitch-a.bodyPitch,1-exp(-dt*9))
     const wide=view===1
-    const heading=(close?a.heading:this.camHeading)+(lookBack?PI:0)
+    // Follow the driver's gaze into the turn, then look through a slide
+    // along the velocity vector. Limit it so the road stays in view.
+    const gaze=clamp(a.yaw*.12+Math.atan2(a.side,max(v,8))*.56,-.16,.16)
+    this.gaze=ease(this.gaze||0,driver?gaze:0,1-exp(-dt*8))
+    const heading=(close?a.heading:this.camHeading)+(lookBack?PI:0)+(driver?this.gaze:0)
     const sx=sin(heading),sz=-cos(heading),portrait=cam.aspect<1.08
     const back=driver?.1:close?-.95:(wide?8.8:6.64)+(portrait?1.55:0)+min(v*.012,.64)
     // Tie the camera's vibration to the simulation clock, independent of FPS.
@@ -382,7 +386,7 @@ class Stage {
     this.t.at(a.dist+(lookBack?-14:14),this.road)
     const grade=clamp((this.road.y-a.y-lift)/14,-.205,.15)
     const angle=driver?.155:close?.049:wide?.217:.173
-    const tilt=angle-grade*.78-this.camGrade*.22*(lookBack?-1:1)+rattle*.003+landing*.002
+    const tilt=angle-(driver?a.bodyPitch*.32:0)-grade*.78-this.camGrade*.22*(lookBack?-1:1)+rattle*.003+landing*.002
     const center=18/max(back+1,1)
     this.point.set(cam.position.x+sx*18-dx*center,cam.position.y-tilt*18,cam.position.z+sz*18-dz*center)
     cam.lookAt(this.point)
@@ -390,7 +394,7 @@ class Stage {
     this.boostFov=ease(this.boostFov,a.nitro>0?6:0,1-exp(-dt*6))
     cam.fov=(driver?portrait?88:78:(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0))+this.boostFov
     cam.updateProjectionMatrix()
-    if(driver)this.cockpit.update(a)
+    if(driver)this.cockpit.update(a,dt,this.gaze/Math.tan(cam.fov*PI/360))
     renderer.render(this.scene,cam)
   }
   finish(a){

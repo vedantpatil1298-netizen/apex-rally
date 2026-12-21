@@ -124,7 +124,7 @@ export function spawn(track,carId=0,slot=0,withPowers=track.battle){
   const row=slot?min(2,Math.floor((slot-1)/2)):0
   const a={car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
-    brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,bodyPitch:0,bodyRoll:0,
+    brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
     jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
     pitch:0,roll:0,heave:0,vertical:0,penalty:0,finished:0,time:0,resetWait:0,stopped:0}
   if(withPowers)Object.assign(a,battleState(slot||1))
@@ -227,7 +227,10 @@ export function step(track,a,input) {
   const rpm=clamp(900+v/(reversing?12:gearLimit(a.gear))*6700+420*a.throttle+hand*a.throttle*1200,900,7800)
   a.rpm=approach(a.rpm,rpm,16)
   // Longitudinal tyre force capped by grip and available engine power.
-  const driveForce=min(spec.accel*(reversing?.64:1),spec.power*668/(spec.mass*max(v,1)))
+  // Short first gear puts AWD launches near the traction limit. Above
+  // second gear the power-to-weight ratio dominates the run to top speed.
+  const launch=clamp((26-v)/12,0,1)*(spec.drive==='AWD'?.36:.17)
+  const driveForce=min(spec.accel*(reversing?.64:1+launch),spec.power*730/(spec.mass*max(v,1)))
   let engine=(reversing?-1:1)*min(g*.92,driveForce)*a.throttle*(a.shift>.06?.23:1)
   if(boosting && !airborne)engine+=6*min(1,a.nitro*3)
   if((reversing && a.speed<-10) || (!reversing && a.speed>top+(boosting?11:0))) engine=0
@@ -241,12 +244,18 @@ export function step(track,a,input) {
   const unwinding=steerTarget*a.steer<=0 || abs(steerTarget)<abs(a.steer)
   a.steer=approach(a.steer,steerTarget,unwinding?13:8)
   const l=spec.wheelbase,front=l*.47,rear=l-front
-  const transfer=clamp((braking-engine)*.013,-.075,.115)
+  // Blend immediate load transfer with the suspension's delayed response.
+  const transfer=clamp((braking-engine)*.009-a.bodyPitch*1.12,-.075,.122)
   const frontLimit=g*(.53+transfer)*(1-.21*a.brake)*(spec.drive==='FWD'?1-.145*a.throttle:1)
   const rearLimit=g*(.47-transfer)*(1-.64*hand)*(spec.drive==='RWD'?1-.18*a.throttle:1)
   const sf=a.steer*dir-atan((a.side+front*a.yaw)/max(4,v))
   const sr=-atan((a.side-rear*a.yaw)/max(4,v))
-  const ff=frontLimit*tanh(sf*10.9),fr=rearLimit*tanh(sr*12.8)
+  // Tyres using most of their grip for braking have less left to turn.
+  // Progressive rear breakaway keeps momentum through a handbrake flick.
+  const combined=sqrt(1-.56*a.brake*a.brake)
+  const rearSlip=clamp((abs(sr)-.09)/.24,0,1)
+  const ff=frontLimit*tanh(sf*10.9)*combined
+  const fr=rearLimit*tanh(sr*12.8)*combined*(1-.16*rearSlip)
   const lateral=airborne?0:ff+fr-gravity*road.bank
   // Yaw moment and stability control. Loosening the rear axle lets the car rotate.
   const safeYaw=(1.08+.60*hand)*g/max(5,v)
@@ -286,15 +295,27 @@ export function step(track,a,input) {
     const hit=max(0,outSpeed*sideSign)
     impact(a,hit)
     a.offset=sideSign*(limit-.04)
-    const impulse=sideSign*hit*1.14
-    a.speed=(a.speed-impulse*sin(d))*max(.55,1-hit*.028)
-    a.side-=impulse*cos(d)
+    // Dissipate the normal component independently of travel along the
+    // fence. A square hit stops the car, a scrape can carry on downstage.
+    const square=clamp((hit/max(1,Math.hypot(a.speed,a.side))-.54)/.42,0,1)
+    const tangent=(a.speed*cos(d)-a.side*sin(d))*max(.5,1-hit*.024)*(1-square)
+    const normal=outSpeed-sideSign*hit*(1+.14*(1-square))
+    a.speed=tangent*cos(d)+normal*sin(d)
+    a.side=normal*cos(d)-tangent*sin(d)
+    a.pitchRate-=min(.88,hit*.045)
+    a.rollRate+=sideSign*min(.56,hit*.036)
     a.yaw=clamp(a.yaw-sideSign*min(.48,hit*.055),-1.85,1.85)
   }
   if(a.dist<-13){a.dist=-13;a.speed=0;a.side=0}
   a.skid=approach(a.skid,airborne?0:clamp((max(abs(sr),abs(sf))-.057)*4+.65*hand+.31*a.brake,0,1)*clamp(v/7,0,1),9)
-  a.bodyPitch=approach(a.bodyPitch,clamp((engine-braking*dir-drag*dir)*.004,-.051,.047),7)
-  a.bodyRoll=approach(a.bodyRoll,lateral*.006,7.2)
+  // Damped chassis motion continues across steering reversals and settles
+  // after compression, independently of the tyre and airborne integrators.
+  const pitchTarget=clamp((engine-(braking+drag)*dir*min(1,v))*.004,-.051,.047)
+  const rollTarget=clamp(lateral*.007,-.105,.105)
+  a.pitchRate+=((pitchTarget-a.bodyPitch)*180-18*a.pitchRate)*DT
+  a.rollRate+=((rollTarget-a.bodyRoll)*152-15*a.rollRate)*DT
+  a.bodyPitch+=a.pitchRate*DT
+  a.bodyRoll+=a.rollRate*DT
   const rough=(track.cfg.surface==='Tarmac'?.0013:.005)+.017*loose
   const bump=airborne?0:rough*(sin(a.dist*1.81)+sin(a.dist*3.07)+sin(a.dist*.58))*min(1,v/14)
   a.vertical+=((bump-a.heave)*245-a.vertical*16)*DT

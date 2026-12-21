@@ -99,8 +99,16 @@ function steeringWheel(root,accent) {
     batch.tube([x,y,.043],[x,y,.051],.006,alloy,6)
   }
   for(const s of sides)batch.bar([s*.039,.022,.048],[0,-.026,.048],.014,accent,.014)
-  // Red leather gloves wrap around the rim and turn with it.
+  const pivot=new T.Group()
+  pivot.position.set(...onPlane(0,-.947,.388))
+  pivot.rotation.x=-.102
+  pivot.scale.setScalar(.55)
+  root.add(pivot)
+  const rim=batch.attach(pivot,cabinMaterial(),false,false)
+  const gloves=[]
+  // Keep the elbows down even when the wrists cross the top of the rim.
   for(const side of sides){
+    const batch=new Batch()
     const hand=[side*.299,.024,.018]
     batch.box(hand,[.094,.133,.088],0xb01221,[0,0,-side*.28])
     for(let i=0;i<4;i++){
@@ -112,13 +120,25 @@ function steeringWheel(root,accent) {
     batch.tube([side*.369,-.075,.056],[side*.397,-.115,.06],.095,black,10,.106)
     batch.tube([side*.399,-.119,.06],[side*.65,-.56,.1],.096,0x222c46,12,.144)
     batch.bar([side*.327,.01,.095],[side*.37,-.046,.13],.019,0xeeeeee)
+    const glove=batch.attach(pivot,rim.material,false,false)
+    glove.geometry.translate(-hand[0],-hand[1],-hand[2])
+    gloves.push({glove,side})
   }
-  const pivot=new T.Group()
-  pivot.position.set(...onPlane(0,-.947,.388))
-  pivot.rotation.x=-.102
-  pivot.scale.setScalar(.55)
-  root.add(pivot)
-  return batch.attach(pivot,cabinMaterial(),false,false)
+  let reach=0
+  return (state,dt)=>{
+    const lock=.515/(1+state.speed*state.speed*.0085)+.047
+    const angle=-clamp(state.steer/lock*1.52,-1.92,1.92)
+    rim.rotation.z=angle
+    const lever=Math.max(state.handPressure,state.shift>0?1:0)
+    reach+=(lever-reach)*(1-Math.exp(-dt*(lever>reach?23:10)))
+    for(const {glove,side} of gloves){
+      const lift=side>0?reach:0
+      const x=side*.299*Math.cos(angle)-.024*Math.sin(angle)
+      const y=side*.299*Math.sin(angle)+.024*Math.cos(angle)
+      glove.position.set(x+(.49-x)*lift,y+(.23-y)*lift,.018+.034*lift)
+      glove.rotation.z=angle*.26*(1-lift)+lift*.28
+    }
+  }
 }
 
 function instruments(root) {
@@ -183,6 +203,25 @@ function instruments(root) {
   }
 }
 
+// A severe blow leaves a small fracture away from the driver's sightline.
+function windshield(root){
+  const vertices=[]
+  for(let i=0;i<8;i++){
+    const angle=i*tau/8+.17*Math.sin(i*17)
+    const dx=Math.cos(angle),dy=Math.sin(angle)
+    const path=(r,bend)=>onPlane(.49+r*dx-dy*bend,.38+r*dy+dx*bend,.85)
+    const a=path(.022,0),b=path(.084,.018),c=path(.13,0)
+    vertices.push(...a,...b,...b,...c,...c,...path(.16+.12*Math.sin(i*13)**2,.024))
+    if(i%2)vertices.push(...b,...path(.12,.069))
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  const glass=new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xe2efff,transparent:true,opacity:.49,depthWrite:false,fog:false}))
+  glass.visible=false
+  root.add(glass)
+  return glass
+}
+
 export function createCockpit(camera,carId,paintId,track) {
   const root=new T.Group(),driver=new T.Group()
   root.add(driver)
@@ -193,15 +232,26 @@ export function createCockpit(camera,carId,paintId,track) {
   const wheel=steeringWheel(driver,accent)
   const updateInstruments=instruments(driver)
   const passenger=createPassenger(root)
+  const glass=windshield(root)
   camera.add(root)
-  function update(state){
+  function update(state,dt,look){
+    // Head motion relative to the chassis, in projected screen coordinates.
+    // Shear by depth so the dash and navigator move as one cabin.
+    root.matrixAutoUpdate=false
     const scale=Math.tan(camera.fov*Math.PI/360)
-    root.scale.set(scale,scale,1)
+    const nod=state.bodyPitch*.86+state.heave*.55-state.landing*.019
+    const lean=clamp(state.bodyRoll*.92,-.082,.082)
+    const c=Math.cos(lean)*scale,s=Math.sin(lean)*scale
+    root.matrix.set(c,-s,look*scale,0,s,c,-nod*scale,0,0,0,1,0,0,0,0,1)
+    root.matrixWorldNeedsUpdate=true
     cage.scale.x=camera.aspect*.79
     const fit=clamp(camera.aspect/1.32,.52,1)
     driver.scale.set(.82*fit,.82*fit,1)
     driver.position.y=-(1-fit)*.29
-    wheel.rotation.z=-clamp(state.steer*3.7,-1.12,1.12)
+    if(state.resetWait||state.wreck)glass.visible=false
+    else if(state.impact>.72 && state.impactSpeed>=70)glass.visible=true
+    glass.position.x=(Math.min(1,camera.aspect/1.48)-1)*.49*.85
+    wheel(state,dt)
     updateInstruments(state)
     passenger(state,track.notes.find(n=>n.at>=state.dist),camera.aspect)
   }
