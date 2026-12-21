@@ -388,7 +388,7 @@ class Stage {
     cam.lookAt(this.point)
     cam.rotateZ(clamp(a.roll*(driver?.57:.24),-.058,.058)+vibration*sin(a.time*52)*.003)
     this.boostFov=ease(this.boostFov,a.nitro>0?6:0,1-exp(-dt*6))
-    cam.fov=(driver?portrait?85:73:(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0))+this.boostFov
+    cam.fov=(driver?portrait?88:78:(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0))+this.boostFov
     cam.updateProjectionMatrix()
     if(driver)this.cockpit.update(a)
     renderer.render(this.scene,cam)

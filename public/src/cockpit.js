@@ -199,8 +199,8 @@ export function createCockpit(camera,carId,paintId,track) {
     root.scale.set(scale,scale,1)
     cage.scale.x=camera.aspect*.79
     const fit=clamp(camera.aspect/1.32,.52,1)
-    driver.scale.set(fit,fit,1)
-    driver.position.y=-(1-fit)*.36
+    driver.scale.set(.82*fit,.82*fit,1)
+    driver.position.y=-(1-fit)*.29
     wheel.rotation.z=-clamp(state.steer*3.7,-1.12,1.12)
     updateInstruments(state)
     passenger(state,track.notes.find(n=>n.at>=state.dist),camera.aspect)

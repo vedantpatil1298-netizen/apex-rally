@@ -39,6 +39,11 @@ export function createPassenger(root) {
     oval(1.54+side*.235,-.43,.425,.16,.15,.041,fabric)
     limb([1.54+side*.19,-.374,.394],[1.54+side*.1,-.78,.394],.014,orange)
   }
+  // Pivot the shell, visor and mic together about the helmet centre.
+  const helmet=new T.Group()
+  helmet.position.copy(point(1.52,-.038,.43))
+  passenger.add(helmet)
+  const firstPart=passenger.children.length
   oval(1.52,-.038,.43,.222,.255,.063,shell).rotation.z=.1
   oval(1.49,.085,.394,.161,.118,.027,shell)
   oval(1.464,-.051,.391,.212,.116,.039,graphite).rotation.z=.09
@@ -49,6 +54,11 @@ export function createPassenger(root) {
   oval(1.676,-.07,.393,.032,.048,.015,graphite)
   oval(1.677,-.07,.381,.017,.021,.007,orange)
   limb([1.52,-.188,.355],[1.395,-.226,.353],.006,graphite)
+
+  for(const part of passenger.children.slice(firstPart))helmet.attach(part)
+  helmet.rotation.set(.17,-.14,.56,'ZXY')
+  helmet.position.x-=.026
+  helmet.position.y+=.013
 
   limb([1.746,-.46,.416],[1.631,-.71,.399],.040,fabric)
   limb([1.631,-.71,.397],[1.328,-.55,.367],.030,fabric)
