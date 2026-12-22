@@ -29,13 +29,13 @@ export class Controls {
     this.keys=new Set();this.holds=new Map();this.command=command
     this.action=neutral()
     this.buttons=[]
-    this.reset=false
+    this.reset=this.wipe=false
     this.powers=0
   }
   clear(){
     this.keys.clear()
     this.holds.forEach(b=>b.classList.remove('held'));this.holds.clear()
-    this.reset=false
+    this.reset=this.wipe=false
     this.powers=0
   }
   down(e){
@@ -61,7 +61,7 @@ export class Controls {
     v.brake=this.pressed('KeyS','ArrowDown','brake')
     v.steer=this.pressed('KeyD','ArrowRight','right')-this.pressed('KeyA','ArrowLeft','left')
     v.handbrake=!!this.pressed('Space','ShiftLeft','slide')
-    v.reset=this.reset; v.assist=assist
+    v.wipe=this.wipe;v.reset=this.reset; v.assist=assist
     this.lookBack=this.keys.has('KeyB')
     const pad=readPad()
     if(pad){
@@ -164,7 +164,7 @@ const hud=(r,touch)=>`<div class="hud ${touch?'touch':''} ${r.battle?'combat':''
   </div>
   <div class="line"><i id="progress"></i><b></b><b></b></div>
   <div id="note"><div class="noteBox"><svg id="turn" viewBox="0 0 56 54"><path id="arc" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="m30 4 15 14-15 14" stroke="currentColor" stroke-width="7" fill="none"/></svg><b id="grade"></b></div><span id="metres"></span></div>
-  <div class="tools">${square('recover','restart','Recover (+2 s)')}${square('camera','cam','Change camera')}${square('pause','pause',r.party?'Race menu':'Pause')}</div>
+  <div class="tools"><button id="wiper" class="square" data-do="wipe" title="Wipe windshield (V)" aria-label="Wipe windshield (V)">${icon('wipe')}<b>V</b></button>${square('recover','restart','Recover (+2 s)')}${square('camera','cam','Change camera')}${square('pause','pause',r.party?'Race menu':'Pause')}</div>
   <div id="count"></div><div id="flash"></div><div id="tagArea">${r.rivals.map(m=>`<b id="tag${m.id}">${esc(m.name)}</b>`).join('')}</div>
   ${powerDock(!!readPad(),r)}
   <canvas id="map" width="300" height="380"></canvas>
@@ -243,7 +243,7 @@ export class Race {
       this.elapsed=this.party.elapsed
       this.a=this.party.frame(input)
       this.rivals=this.party.rivals
-      ctrl.reset=false; ctrl.powers=0
+      ctrl.reset=ctrl.wipe=false; ctrl.powers=0
     }else{
       const prev=this.elapsed
       this.elapsed+=dt
@@ -252,7 +252,7 @@ export class Race {
         const a=this.a
         if(!this.battle && this.ticks%10===0 && this.ticks<60000)this.record.push([Math.round(a.dist*100),Math.round(a.offset*100),Math.round(a.heading*1000),a.brake>.4?1:0,Math.round(a.jumpHeight*100),Math.round(a.pitch*1000)])
         step(this.track,a,input)
-        ctrl.reset=false;input.reset=false
+        ctrl.reset=ctrl.wipe=input.wipe=input.reset=false
         ctrl.powers=0;input.powers=0
         for(const rival of this.rivals){
           if(rival.ghost || rival.state.finished)continue
@@ -361,6 +361,8 @@ export class Race {
     e.rpm.style.strokeDasharray=(100*a.rpm/7800).toFixed(1)+' 100'
     e.progress.style.transform='scaleX('+clamp(a.dist/track.length,0,1)+')'
     if(this.party||this.battle)put(e.personal,this.place+' / '+(this.party?.room.players.length??this.field.length))
+    e.wiper.classList.toggle('dirty',!!a.mud)
+    e.wiper.hidden=this.p.view!==3
     this.powerHud?.update()
     while(this.noteIndex>0&&a.dist<track.notes[this.noteIndex-1].end-18)this.noteIndex--
     while(this.noteIndex<track.notes.length&&a.dist>track.notes[this.noteIndex].end-16)this.noteIndex++

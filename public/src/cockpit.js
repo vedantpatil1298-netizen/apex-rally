@@ -235,7 +235,7 @@ export function createCockpit(camera,carId,paintId,track) {
   const wheel=steeringWheel(driver,accent)
   const updateInstruments=instruments(driver)
   createPassenger(root)
-  const splash=dirtGlass(root)
+  const splash=dirtGlass(root,track.cfg.id)
   const walls=new Batch()
   for(const x of [-.54,1.24]){
     walls.box([x,-.55,0],[.045,.72,1.6],rubber)

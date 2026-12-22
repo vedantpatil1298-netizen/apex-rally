@@ -70,7 +70,7 @@ export class HostedSocket {
       auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
     })
     // Group clients with matching car, stage and battle support.
-    this.lobby=await this._channel('vedants-rally-discovery-v8',m=>this._discover(m))
+    this.lobby=await this._channel('vedants-rally-discovery-v9',m=>this._discover(m))
     if (this.readyState!==0) return
     this.readyState=1
     this.onopen()

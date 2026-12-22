@@ -222,12 +222,14 @@ test('six synchronized drivers, predicted steering, single recovery, migration a
   assert.equal(host.rivals.length,5)
   await assert.rejects(client().join(host.room.code),/racing/)
   const guest=grid[1]
-  let reset=false
+  let reset=false,wiped=false
   while (host.elapsed<2.3) {
     for(const p of grid) {
       const pulse=p===guest && p.elapsed>.6 && !reset
       if (pulse) reset=true
-      const state=p.frame({gas:1,steer:p===host?.17:0,reset:pulse})
+      const wipe=p===guest && p.elapsed>1.2 && !wiped
+      if(wipe)wiped=true
+      const state=p.frame({gas:1,steer:p===host?.17:0,reset:pulse,wipe})
       assert.ok(Number.isFinite(state.x) && Number.isFinite(state.dist))
     }
     await wait(16)
@@ -237,6 +239,8 @@ test('six synchronized drivers, predicted steering, single recovery, migration a
   assert.equal(guest.state.penalty,2)
   const opponent=host.rivals.find(p=>p.id===guest.id)
   assert.equal(opponent.state.penalty,2)
+  assert.ok(opponent.state.wipe>1 && opponent.state.wipe<2)
+  assert.equal(host.state.wipe,-1)
   assert.ok(Math.abs(opponent.state.dist-guest.state.dist)<3)
   assert.ok(Math.abs(guest.me.progress-guest.state.dist)<3)
   assert.ok(Math.abs(guest.elapsed-host.elapsed)<.1)

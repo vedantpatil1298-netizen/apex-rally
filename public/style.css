@@ -713,3 +713,9 @@ select{font-size:.88rem;max-width:48%;padding:.58rem .62rem}
  .partCards button{width:30vw;height:15vh}
  .tuneControls{gap:1.5vh}
 }
+
+#wiper{position:relative}
+#wiper b{position:absolute;bottom:-.32em;right:-.32em;font-size:.76em;background:#152032;padding:.1em .3em;color:white}
+#wiper.dirty{color:#121827;background:var(--gold)}
+.touch #wiper b{display:none}
+@media(max-width:520px){.hud .tools #wiper{position:absolute;right:0;top:110%}}

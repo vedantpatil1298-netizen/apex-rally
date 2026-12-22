@@ -479,6 +479,7 @@ function handle(action){
     case 'retire':party.retire();break
     case 'pause':pause();break
     case 'resume':resume();break
+    case 'wipe':if(race&&!race.replay.active)ctrl.wipe=true;break
     case 'recover':ctrl.reset=true;break
     case 'camera':
       data.view=(data.view+1)%4;save()
@@ -509,7 +510,7 @@ function shortcut(code){
       if(power)return handle('power:'+power.id)
     }
     if(code==='Enter'&&race?.replay.active)return handle('recover')
-    const action={KeyR:'recover',KeyC:'camera',KeyP:'pause'}[code]
+    const action={KeyV:'wipe',KeyR:'recover',KeyC:'camera',KeyP:'pause'}[code]
     if(action)handle(action);return
   }
   const next=['KeyE','ArrowRight','ArrowDown'].includes(code)?1:['KeyQ','ArrowLeft','ArrowUp'].includes(code)?-1:0

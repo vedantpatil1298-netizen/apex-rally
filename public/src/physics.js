@@ -1,5 +1,6 @@
 // The server and browser use this same deterministic, fixed-step model.
 // Positive heading turns right from -Z. Distance follows the course centreline.
+import {rainAt,sweepDuration} from './weather.js'
 import {specFor} from './tuning.js'
 import {stages,clamp} from './data.js'
 import {battleState,updatePowers,collectBattery} from './battle.js'
@@ -139,19 +140,19 @@ export function spawn(track,carId=0,slot=0,withPowers=track.battle,build=0){
   const a={build,car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
     brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,crashLeft:0,checkpoint:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
-    mud:0,wet:0,stone:0,spin:0,tumble:0,launch:0,jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
+    mud:0,wipe:-1,wet:0,stone:0,spin:0,tumble:0,launch:0,jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
     pitch:0,roll:0,heave:0,vertical:0,penalty:0,finished:0,time:0,resetWait:0,stopped:0}
   if(withPowers)Object.assign(a,battleState(slot||1))
   position(track,a)
   return a
 }
 function recover(track,a,crashed=false) {
-  const {time,penalty,hits,checkpoint}=a
+  const {time,penalty,hits,checkpoint,mud,wipe}=a
   const dist=crashed?checkpoint:max(0,a.dist)
   // Manual recovery must not restore armor or clear pending attacks.
   Object.assign(a,spawn(track,a.car,0,false,a.build))
   if(a.nitro!==undefined)a.nitro=0
-  a.checkpoint=checkpoint
+  a.checkpoint=checkpoint;a.mud=mud;a.wipe=wipe
   a.dist=dist;a.time=time;a.penalty=penalty+(crashed?0:2);a.hits=hits;a.resetWait=1
   position(track,a);a.heading=road.h
 }
@@ -276,14 +277,17 @@ export function step(track,a,input) {
   }
   const surface=track.cfg.surface
   const matched=spec.springs===(surface==='Snow'?2:surface==='Tarmac'?3:1)
-  a.mud=max(0,a.mud-DT)
+  // The splash timestamp drives the brief tyre spray independently of
+  // the persistent stain. A new splash after a sweep must remain dirty.
+  if(input.wipe&&a.time-a.wipe>=sweepDuration)a.wipe=a.time
+  if(a.mud&&a.mud<=a.wipe&&a.time-a.wipe>=sweepDuration*.5)a.mud=0
   a.stone=max(0,a.stone-DT)
   const obstacle=track.atMetre?.[Math.floor(a.dist)]
   const wet=!!(obstacle&&!obstacle.rock&&!airborne&&
     ((a.dist-obstacle.d)/obstacle.r)**2+(max(0,abs(a.offset-obstacle.x)-.78)/obstacle.w)**2<1)
-  if(wet&&!a.wet&&v>3)a.mud=3.5
+  if(wet&&!a.wet&&v>3)a.mud=a.time
   a.wet=wet?1:0
-  const mu=(wet?.83:1)*track.cfg.mu*spec.grip*(matched?1.055:1)*(1-.41*loose)*(a.gripTime>0?1.22:1)
+  const mu=(1-.06*rainAt(track.cfg.id??0,a.time))*(wet?.83:1)*track.cfg.mu*spec.grip*(matched?1.055:1)*(1-.41*loose)*(a.gripTime>0?1.22:1)
   const g=airborne?0:gravity*mu
   // Holding brake at rest engages reverse, with a short neutral zone while braking.
   if(v<.55 && pedal>.25 && !gas) a.stopped+=DT

@@ -1,3 +1,4 @@
+import {weather} from './rain.js'
 import {hazards,spray} from './hazards.js'
 import * as T from '../vendor/three.js'
 import {cars,clamp} from './data.js'
@@ -295,6 +296,7 @@ class Stage {
     scene.add(new T.HemisphereLight(this.c.ambient,this.c.bounce,this.c.fill))
     this.sun=new T.DirectionalLight(this.c.sun,this.c.light)
     this.beam=sunVector(this.id)
+    this.weather=weather(scene,this.sky,this.sun,this.id)
     this.sun.castShadow=true
     const sh=this.sun.shadow
     sh.mapSize.setScalar(g.level===2?2048:1024)
@@ -353,7 +355,7 @@ class Stage {
     const {camera:cam,renderer,level}=this.g
     this.scenery.update(a,level,dt)
     this.spray(a)
-    this.scene.fog.density=[.0095,.0069,.0052][level]
+    this.weather(a,level)
     this.sky.position.set(a.x,a.y,a.z)
     this.t.at(a.dist+20,this.road)
     // Keep the shadow camera close to the player and snap its target to the texel grid.

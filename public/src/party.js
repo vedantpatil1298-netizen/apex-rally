@@ -14,7 +14,7 @@ const neutral=()=>({gas:0,brake:0,steer:0,handbrake:false,assist:true,reset:fals
 const quantize=x=>Math.round((Number(x)||0)*255)/255
 function apply(c,gas,brake,steer,flags) {
   c.gas=gas; c.brake=brake; c.steer=steer
-  c.handbrake=!!(flags&1); c.assist=!!(flags&2); c.reset=!!(flags&4)
+  c.handbrake=!!(flags&1); c.assist=!!(flags&2); c.reset=!!(flags&4); c.wipe=!!(flags&128)
   c.powers=(flags>>3)&15
 }
 function rank(a,b) {
@@ -261,16 +261,16 @@ export class Party {
   _controls(input,tick,stamp) {
     const gas=quantize(input.gas), brake=quantize(input.brake), steer=quantize(input.steer)
     const powers=this.elapsed>=0 ? input.powers&(this.room.battle?3:1) : 0
-    const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)|(powers<<3)
+    const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)|(powers<<3)|(input.wipe?128:0)
     const prev=this._lastCmd, age=stamp-this._lastSend
     const changed=!prev || gas!==prev.gas || brake!==prev.brake || steer!==prev.steer || flags!==prev.flags
     const driftInput=prev && ((flags^prev.flags)&1 || steer*prev.steer<0)
     const interval=this.Socket.hosted?50:18
-    if (!powers && !input.reset && !driftInput && age<(changed?interval:100)) return
+    if (!powers && !input.reset && !input.wipe && !driftInput && age<(changed?interval:100)) return
     const cmd={op:'input',round:this.room.round,seq:++this._seq,tick,gas,brake,steer,flags}
     const pending=this._pending, last=pending[pending.length-1]
     if (last?.tick===tick) {
-      cmd.flags |= last.flags&124
+      cmd.flags |= last.flags&252
       pending[pending.length-1]=cmd
     } else pending.push(cmd)
     this._send(cmd)
@@ -291,7 +291,7 @@ export class Party {
         apply(c,m.gas,m.brake,m.steer,m.flags)
       }
       step(this.track,sim,c)
-      c.reset=false
+      c.reset=c.wipe=false
       c.powers=0
       if (tick===this._frameTick) {
         const snap=Math.abs(this.state.x-sim.x)+Math.abs(this.state.z-sim.z)>3 ||

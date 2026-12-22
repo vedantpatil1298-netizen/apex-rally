@@ -1,3 +1,4 @@
+import {rainAt,sweepDuration} from './weather.js'
 import * as T from '../vendor/three.js'
 import {random} from './data.js'
 import {canvasMap} from './carGeometry.js'
@@ -47,8 +48,11 @@ export function hazards(scene,track){
   scene.add(pile,puddles)
 }
 
-export function dirtGlass(root){
-  const map=canvasMap(1024,384,c=>{
+export function dirtGlass(root,id){
+  const stain=document.createElement('canvas')
+  stain.width=1024;stain.height=384
+  {
+    const c=stain.getContext('2d')
     const rand=random(7103)
     for(let i=0;i<340;i++){
       const x=50+rand()*924,y=40+rand()*335
@@ -63,16 +67,66 @@ export function dirtGlass(root){
       c.closePath();c.fill()
       c.fillStyle='#bc9364';c.fillRect(x-r*.5,y-r*.6,r*.5,1)
     }
-  })
-  const dirt=new T.Mesh(new T.PlaneGeometry(1.62,.62),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,fog:false}))
-  root.add(dirt)
+  }
+  const map=canvasMap(1024,384,()=>{})
+  map.generateMipmaps=false
+  map.minFilter=T.LinearFilter
+  const ctx=map.image.getContext('2d')
+  const pane=new T.Mesh(new T.PlaneGeometry(1.62,.68),new T.MeshBasicMaterial({
+    map,transparent:true,depthWrite:false,fog:false
+  }))
+  pane.position.set(0,.24,-.686)
+  root.add(pane)
+  const rand=random(122)
+  const beads=Array.from({length:260},()=>[rand()*1024,rand()*380,1+rand()*3,rand()])
+  function bar(x,y,endX,endY,width,color){
+    ctx.strokeStyle=color;ctx.lineWidth=width
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(endX,endY);ctx.stroke()
+  }
+  let last=-1,dirty=false,animated=true
   return a=>{
-    dirt.visible=a.mud>0
-    if(!dirt.visible)return
-    const age=3.5-a.mud
-    dirt.position.set(0,.19-Math.max(0,.17-age)*1.1-age*.014,-.686)
-    dirt.material.opacity=Math.min(1,a.mud*.85,age*24)
-    dirt.scale.x=Math.sign(Math.sin(Math.floor(a.time+a.mud)))||1
+    const rain=rainAt(id,a.time),t=(a.time-a.wipe)/sweepDuration
+    const wiping=t>=0&&t<1,age=a.time-a.mud
+    const moving=wiping||rain>.01||(a.mud&&age<.2)
+    if(!moving&&!animated&&dirty===!!a.mud)return
+    if(moving&&a.time>=last&&a.time-last<(wiping||age<.2?.023:.065))return
+    last=a.time;animated=moving;dirty=!!a.mud
+    ctx.clearRect(0,0,1024,384)
+    if(dirty){
+      ctx.globalAlpha=Math.min(1,age*24)
+      ctx.drawImage(stain,0,Math.max(0,.17-age)*560)
+      ctx.globalAlpha=1
+    }
+    const sweep=wiping?Math.sin(Math.PI*t)**2:0
+    const cleared=Math.min(1,Math.max(0,t-1)*.7)
+    for(const [x,start,r,seed] of beads){
+      if(seed>rain*(wiping?1:cleared))continue
+      const y=(start+a.time*r*4)%384
+      ctx.fillStyle='#22334750'
+      ctx.beginPath();ctx.ellipse(x,y,r,r*1.38,0,0,Math.PI*2);ctx.fill()
+      bar(x-r*.55,y-r*.73,x+r*.38,y-r*.83,1.25,'#effaffcc')
+    }
+    const angle=-.05-sweep*1.61
+    if(wiping&&(!dirty||a.mud<=a.wipe)){
+      ctx.globalCompositeOperation='destination-out'
+      for(const x of [164,565]){
+        ctx.beginPath();ctx.moveTo(x,382)
+        ctx.arc(x,382,405,-.04,t<.5?angle:-1.66,true)
+        ctx.closePath();ctx.fill()
+      }
+      ctx.globalCompositeOperation='source-over'
+    }
+    ctx.lineCap='round'
+    for(const x of [164,565]){
+      const dx=Math.cos(angle),dy=Math.sin(angle)
+      const line=(l,r,w,color,offset=0)=>bar(x+l*dx-dy*offset,382+l*dy+dx*offset,x+r*dx-dy*offset,382+r*dy+dx*offset,w,color)
+      line(0,248,8,'#161a21')
+      line(0,248,2,'#58606b',-2)
+      line(62,398,11,'#0b0f15',-4)
+      line(95,377,2,'#49525a',-7)
+      line(224,263,14,'#20252c',-3)
+    }
+    map.needsUpdate=true
   }
 }
 
@@ -84,7 +138,7 @@ export function spray(scene){
   scene.add(drops)
   let source=null
   return a=>{
-    const age=3.5-a.mud
+    const age=a.mud?a.time-a.mud:1
     drops.visible=age>=0&&age<.87
     if(!drops.visible){source=null;return}
     if(!source||age<source.age)source={x:a.x,y:a.y,z:a.z,s:Math.sin(a.heading),c:Math.cos(a.heading),v:Math.min(35,Math.abs(a.speed))}

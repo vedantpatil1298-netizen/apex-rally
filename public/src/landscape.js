@@ -179,13 +179,13 @@ export function sky(scene,id){
   const c=climates[id],group=new T.Group()
   const sun=sunVector(id)
   const mat=new T.ShaderMaterial({
-    uniforms:{topColor:{value:col(c.sky)},horizon:{value:col(c.low)},sun:{value:sun},
+    uniforms:{cloud:{value:0},mist:{value:new T.Color()},topColor:{value:col(c.sky)},horizon:{value:col(c.low)},sun:{value:sun},
       panorama:{value:null},useMap:{value:0},band:{value:c.skyBand??id},day:{value:c.glow??(id===3?.14:id===0?.72:.27)},
       night:{value:id===5},overcast:{value:id===6}},
     side:T.BackSide,fog:false,depthWrite:false,
     vertexShader:`varying vec3 ray;
     void main(){ ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader:`varying vec3 ray;uniform vec3 sun,topColor,horizon;uniform float day,band,useMap;
+    fragmentShader:`varying vec3 ray;uniform vec3 sun,topColor,horizon;uniform float day,band,useMap,cloud;uniform vec3 mist;
     uniform sampler2D panorama;
     uniform bool night,overcast;
     void main(){
@@ -204,10 +204,12 @@ export function sky(scene,id){
       rgb+=glow*(pow(d,20.)*.32+pow(d,160.)*1.12+pow(d,1250.)*3.);
       if(night)rgb+=vec3(.64,.82,1.)*(pow(d,100.)*.09+smoothstep(.99955,.9997,d));
       else if(!overcast)rgb+=vec3(1.2,1.,.78)*smoothstep(.99959,.9998,d);
+      rgb=mix(rgb,mist*(1.-.48*smoothstep(.03,.75,n.y)),cloud);
       gl_FragColor=vec4(rgb,1.);
       #include <colorspace_fragment>
     }`
   })
+  group.userData.weather=mat.uniforms
   loadSkies().then(tex=>{mat.uniforms.panorama.value=tex;mat.uniforms.useMap.value=c.skyMix??1}).catch(()=>{})
   const dome=mesh(group,new T.SphereGeometry(740,32,18),mat,false,false)
   dome.renderOrder=-20

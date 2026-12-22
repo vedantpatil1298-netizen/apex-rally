@@ -15,17 +15,22 @@ test('all stage hazards are deterministic with a clear line through the rocks',(
     }
   }
 })
-test('a driven puddle splashes once and dries, jumping over it keeps glass clean',()=>{
+test('mud survives time and recovery until wiped, airborne cars stay clean',()=>{
   const t=makeTrack(0),a=spawn(t)
   a.dist=t.hazards[0].d;a.speed=14
   const air={...a,jumpHeight:1}
   step(t,a,{})
   step(t,air,{})
-  assert.equal(a.mud,3.5)
+  const stamp=a.mud
+  assert.ok(stamp>0)
   assert.equal(air.mud,0)
   step(t,a,{})
-  assert.ok(a.mud<3.5)
+  assert.equal(a.mud,stamp)
   for(let i=0;i<355;i++)step(t,a,{})
+  step(t,a,{reset:true})
+  assert.equal(a.mud,stamp)
+  step(t,a,{wipe:true})
+  for(let i=0;i<55;i++)step(t,a,{})
   assert.equal(a.mud,0)
 })
 test('a direct high-speed rock hit launches, rolls and lands before recovery',()=>{
@@ -43,4 +48,21 @@ test('a direct high-speed rock hit launches, rolls and lands before recovery',()
   assert.equal(a.jumpHeight,0)
   step(t,a,{reset:true})
   assert.equal(a.tumble,0)
+})
+
+test('rain and fog roll through every stage and wet tyres brake less effectively',async()=>{
+  const {rainAt,fogAt}=await import('../public/src/weather.js')
+  for(const {id} of stages){
+    const conditions=Array.from({length:76},(_,t)=>[rainAt(id,t),fogAt(id,t)])
+    assert.ok(conditions.some(([rain,fog])=>!rain&&!fog))
+    assert.ok(conditions.some(([rain,fog])=>rain===1&&fog>=.8))
+  }
+  const t=makeTrack(0),car=spawn(t)
+  car.speed=20
+  const wet={...car,time:16}
+  for(let i=0;i<50;i++){
+    step(t,car,{brake:1})
+    step(t,wet,{brake:1})
+  }
+  assert.ok(wet.speed>car.speed)
 })

@@ -112,9 +112,10 @@ function acceptInput(p,m) {
   p.seq=m.seq
   const cmd = {tick,seq:m.seq,gas:clamp(m.gas,0,1),brake:clamp(m.brake,0,1),
     steer:clamp(m.steer,-1,1),handbrake:!!(m.flags & 1),assist:!!(m.flags & 2),
-    reset:!!(m.flags & 4),powers:(m.flags>>3)&(r.battle?3:1)}
+    wipe:!!(m.flags & 128),reset:!!(m.flags & 4),powers:(m.flags>>3)&(r.battle?3:1)}
   if (latest?.tick === tick) {
     cmd.reset ||= latest.reset
+    cmd.wipe ||= latest.wipe
     cmd.powers |= latest.powers
     q[q.length-1] = cmd
   } else q.push(cmd)
@@ -134,7 +135,7 @@ function drive(p,r) {
     c.handbrake=false
   }
   step(r.track,p.sim,c)
-  c.reset=false
+  c.reset=c.wipe=false
   c.powers=0
   const m=p.member
   m.progress=p.sim.dist

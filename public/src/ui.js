@@ -3,6 +3,7 @@ import {specFor} from './tuning.js'
 import {prices} from './profiles.js'
 import {powers,boosts} from './battle.js'
 const paths={
+ wipe:'<path d="M2 7Q12 2 22 7L19 17Q12 14 5 17Z M6 20L15 11 M11 14L17 8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
  battle:'<path d="M13.5 1 2 14h7l-1 9L22 9h-9z"/>',
  nitro:'<path d="M2 15 12 5l10 10M2 22l10-10 10 10" fill="none" stroke="currentColor" stroke-width="3.2"/>',
  rocket:'<path fill-rule="evenodd" d="M8 10C11 4 17 2 22 2c0 5-2 11-8 14l-6-6Zm6-2a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM7 9l-5 1 5-5 5-.8Zm8 8-1 5 5-5 .8-5ZM6 12l6 6-2 2-6-6zm-3 4 5 5-7 2z"/>',
@@ -53,7 +54,7 @@ export const thumb=id=>`<div class="pic pic${id}"></div>`
 export const money=n=>`<span class="money"><i>CR</i> ${n.toLocaleString('en-US')}</span>`
 export const header=(label,action='back',trail='')=>`<header>${square(action,'back','Back')}<h2>${label}</h2>${trail}</header>`
 export const modal=(title,body,close='close')=>`<div class="veil"><section role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h2>${title}</h2>${square(close,'close','Close')}</header>${body}</section></div>`
-export const controls=()=>`<div class="keylist">${[['Accelerate','W','↑'],['Brake / hold to reverse','S','↓'],['Steer','A D','← →'],['Handbrake','Space'],['Recover (+2 s)','R'],['Change camera','C'],['Cockpit free look','Drag'],['Look back','B'],['Pause / menu','Esc'],['Mute','M']].map(([label,...keys])=>`<div>${label}<span>${keys.map(k=>`<kbd>${k}</kbd>`).join(' / ')}</span></div>`).join('')}</div>
+export const controls=()=>`<div class="keylist">${[['Accelerate','W','↑'],['Brake / hold to reverse','S','↓'],['Steer','A D','← →'],['Handbrake','Space'],['Recover (+2 s)','R'],['Change camera','C'],['Wipe windshield','V'],['Cockpit free look','Drag'],['Look back','B'],['Pause / menu','Esc'],['Mute','M']].map(([label,...keys])=>`<div>${label}<span>${keys.map(k=>`<kbd>${k}</kbd>`).join(' / ')}</span></div>`).join('')}</div>
   <p>On a gamepad, use the left stick, triggers and A for the handbrake. On phones, use the on-screen buttons.</p>
   <small>Battle Rally</small>
   ${powerGuide()}
