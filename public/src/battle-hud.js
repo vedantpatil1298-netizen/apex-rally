@@ -1,3 +1,4 @@
+import {minePoint} from './gunnery.js'
 import {icon} from './ui.js'
 import {powers,boosts,lootNames,drifting,ROCKET,GUN} from './battle.js'
 
@@ -38,7 +39,15 @@ export class BattleHud {
     if(r.battle){
       const loot=el.use2
       label(loot,lootNames[a.loot]||'Empty',lootIcons[a.loot]||'mine')
-      loot.disabled=!a.loot||r.elapsed<0||a.wreck>0
+      const paired=r.party?.me.gunner
+      const key=loot.querySelector('kbd')
+      key.dataset.original??=key.textContent
+      setText(key,paired?'Crew':key.dataset.original)
+      if(r.gunner){
+        const hint=a.loot===8?(minePoint(r.track,a,r.aim)?'Tap or E to plant mine':'Aim down at the road · 2–16 m'):'Drag to aim · Click / tap or E to fire'
+        setText(el.aimTip,'Co-driver · '+hint)
+      }
+      loot.disabled=!!paired||!a.loot||r.elapsed<0||a.wreck>0
       loot.querySelector('i').hidden=!a.loot
       if(el.armor.dataset.level!==String(a.armor))el.armor.dataset.level=a.armor
       el.armor.classList.toggle('covered',a.shield>0)

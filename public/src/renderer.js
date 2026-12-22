@@ -1,3 +1,4 @@
+import {sight} from './gunnery.js'
 import {weather} from './rain.js'
 import {hazards,spray} from './hazards.js'
 import * as T from '../vendor/three.js'
@@ -420,6 +421,15 @@ class Stage {
       cam.lookAt(a.x,a.y+a.jumpHeight+.72,a.z)
       const distance=Math.hypot(p.x-a.x,p.z-a.z)
       cam.fov=clamp(2*Math.atan((2.7+distance*.077)/distance/max(.43,min(1,cam.aspect)))*180/PI,17,88)
+      cam.updateProjectionMatrix()
+      renderer.render(this.scene,cam)
+      return
+    }
+    if(this.gunnerAim){
+      const ray=sight(a,this.gunnerAim)
+      cam.position.set(ray.x,ray.y,ray.z)
+      cam.lookAt(ray.x+ray.dx,ray.y+ray.dy,ray.z+ray.dz)
+      cam.fov=70
       cam.updateProjectionMatrix()
       renderer.render(this.scene,cam)
       return

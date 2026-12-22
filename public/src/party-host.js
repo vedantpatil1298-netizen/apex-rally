@@ -56,10 +56,20 @@ function stopActivity(room) {
   room.track = room.field = room.loop = room.loading = room.packet = null
 }
 
+function unpair(room,p){
+  for(const q of room.peers){
+    if(q===p||q.member.driver===p.member.id||q.member.gunner===p.member.id){
+      q.member.driver=q.member.gunner=0
+      q.member.ready=q.member.id===room.host
+    }
+    if(q===p||q.member.offer===p.member.id)q.member.offer=0
+  }
+}
 function lobby(room,reason) {
   stopActivity(room)
   room.phase = 'lobby'
   room.startAt = room.endAt = 0
+  for(const p of room.peers)if(!p.member.connected||p.member.dnf)unpair(room,p)
   room.peers = connected(room)
   for (const p of room.peers) {
     Object.assign(p.member,{slot:0,ready:p.member.id === room.host,loaded:false,
@@ -73,7 +83,12 @@ function lobby(room,reason) {
 function prepare(room) {
   room.phase = 'loading'
   room.round++
-  room.peers.forEach((p,i) => { p.member.slot=i+1 })
+  room.drivers=room.peers.filter(p=>!p.member.driver)
+  room.drivers.forEach((p,i)=>{p.member.slot=i+1})
+  for(const p of room.peers){
+    p.member.offer=0
+    if(p.member.driver)p.member.slot=room.drivers.find(d=>d.member.id===p.member.driver).member.slot
+  }
   room.loading = setTimeout(()=>lobby(room,'Loading timed out. Start again when all drivers are ready.'),60_000)
   broadcast(room)
 }
@@ -81,18 +96,23 @@ function prepare(room) {
 function arm(room) {
   clearTimeout(room.loading)
   room.track = makeTrack(room.stage,room.battle)
-  for (const p of room.peers) {
+  for (const p of room.drivers) {
     p.sim = spawn(room.track,p.member.car,p.member.slot,true,p.member.build)
     p.sim.boostType=p.member.boost
     p.command = { gas:0, brake:0, steer:0, handbrake:false, assist:true, reset:false }
     p.queue = []
     p.ack = p.seq = p.lastInput = 0
   }
-  room.field=room.peers.map(p=>p.sim)
+  room.field=room.drivers.map(p=>p.sim)
+  for(const d of room.drivers){
+    d.gunner=room.peers.find(p=>p.member.driver===d.member.id)
+    d.sim.manual=d.gunner?1:0
+    d.aim={yaw:0,pitch:0,fire:false}
+  }
   room.phase = 'race'
   room.tick = room.sentTick = 0
-  room.keys = Object.keys(room.peers[0].sim)
-  room.packet = new Float32Array(4 + room.peers.length * (6 + room.keys.length))
+  room.keys = Object.keys(room.drivers[0].sim)
+  room.packet = new Float32Array(4 + room.drivers.length * (6 + room.keys.length))
   room.startAt = clock() + 3000
   room.endAt = room.startAt + MAX_RUN
   broadcast(room)
@@ -134,6 +154,12 @@ function drive(p,r) {
     c.gas=c.brake=c.steer=0
     c.handbrake=false
   }
+  if(p.gunner){
+    const s=p.sim
+    s.aimYaw=p.aim.yaw;s.aimPitch=p.aim.pitch
+    c.powers=(c.powers&1)|(p.aim.fire?2:0)
+    p.aim.fire=false
+  }
   step(r.track,p.sim,c)
   c.reset=c.wipe=false
   c.powers=0
@@ -151,9 +177,9 @@ function snapshot(r) {
   // Reuse a single buffer. Header and each actor are
   // mirrored by Party._snapshot. The field order comes from shared spawn().
   const a=r.packet
-  a[0]=r.round; a[1]=r.tick; a[2]=r.keys.length; a[3]=r.peers.length
+  a[0]=r.round; a[1]=r.tick; a[2]=r.keys.length; a[3]=r.drivers.length
   let i=4
-  for (const p of r.peers) {
+  for (const p of r.drivers) {
     const c=p.command
     a[i++]=p.member.id
     a[i++]=p.ack
@@ -167,6 +193,19 @@ function snapshot(r) {
   r.sentTick=r.tick
 }
 
+function copyResult(p){
+  if(!p.gunner||!running(p.gunner.member))return
+  for(const key of ['progress','time','rawTime','penalty','dnf','kos'])p.gunner.member[key]=p.member[key]
+}
+function releaseSeat(r,p){
+  if(p.member.driver){
+    const d=r.drivers.find(q=>q.member.id===p.member.driver)
+    d.gunner=null;d.member.gunner=0;d.sim.manual=0;d.sim.machineGun=0
+  }else{
+    p.sim.finished=1
+    copyResult(p)
+  }
+}
 function refreshRace(r) {
   if (!r.peers.some(p=>running(p.member))) {
     r.phase='results'
@@ -186,11 +225,14 @@ function advance(r) {
   let changed=false
   while (r.tick < stop) {
     ++r.tick
-    for (const p of r.peers) if (running(p.member)) changed=drive(p,r) || changed
+    for (const p of r.drivers) if (running(p.member)) changed=drive(p,r) || changed
     resolveCollisions(r.track,r.field)
     if(r.battle){
-      resolveBattle(r.field)
-      for(const p of r.peers)p.member.kos=p.sim.kos
+      resolveBattle(r.field,r.track,DT)
+      for(const p of r.drivers){
+        p.member.kos=p.sim.kos
+        if(p.gunner)copyResult(p)
+      }
     }
   }
   if (now >= r.endAt + BUFFER*TICK) {
@@ -263,7 +305,16 @@ export function hostParties(wss,info) {
       send(ws,JSON.stringify({op:'sync',t:m.t,at:clock()}))
       return
     }
-    if (m.op === 'input') return acceptInput(p,m)
+    if(m.op==='aim'){
+      if(r.phase!=='race'||m.round!==r.round||!me.driver||!running(me)||!Number.isFinite(m.yaw)||!Number.isFinite(m.pitch))return
+      const d=r.drivers[me.slot-1]
+      if(d.gunner!==p||!running(d.member)||d.aim.fire)return
+      d.aim.yaw=clamp(m.yaw,-Math.PI,Math.PI)
+      d.aim.pitch=clamp(m.pitch,-1.1,.75)
+      if(m.fire===true&&r.tick>0)d.aim.fire=true
+      return
+    }
+    if (m.op === 'input') return me.driver?undefined:acceptInput(p,m)
     if (m.op === 'loaded' && r.phase === 'loading' && m.round === r.round) {
       if (me.loaded) return
       me.loaded=true
@@ -274,7 +325,7 @@ export function hostParties(wss,info) {
       return lobby(r,'A driver could not load the stage. Try again.')
     if (m.op === 'retire' && r.phase==='race' && m.round===r.round && running(me)) {
       me.dnf=true
-      p.sim.finished=1
+      releaseSeat(r,p)
       return refreshRace(r)
     }
     if (m.op === 'rematch' && r.phase==='results' && host) return lobby(r)
@@ -284,11 +335,22 @@ export function hostParties(wss,info) {
         (m.op==='start' && host && r.phase==='loading')) return
     if (r.phase !== 'lobby') return fail(ws,'Wait until the party returns to the lobby.')
     switch(m.op) {
+      case 'crew':{
+        if(!r.battle)return
+        if(!m.id){unpair(r,p);break}
+        const other=r.peers.find(q=>q.member.id===m.id)
+        if(!other||other===p||me.driver||me.gunner||other.member.driver||other.member.gunner)return
+        if(me.offer===m.id){
+          unpair(r,p);unpair(r,other)
+          me.driver=m.id;other.member.gunner=me.id
+        }else other.member.offer=me.id
+        break
+      }
       case 'mode':
         if(!host || typeof m.battle!=='boolean')return fail(ws,'Only the host can choose the race mode.')
         if(m.battle===r.battle)return
         r.battle=m.battle
-        for(const q of r.peers)q.member.ready=q===p
+        for(const q of r.peers)unpair(r,q)
         break
       case 'stage':
         if (!host || !valid(m.stage,stages)) return fail(ws,'Only the host can choose the stage.')
@@ -327,8 +389,9 @@ export function hostParties(wss,info) {
     const r=p.room
     if (!r || !rooms.has(r.code) || !p.member.connected) return
     p.member.connected=false
-    if(p.sim)p.sim.finished=1
     if (p.member.time==null) p.member.dnf=true
+    if(r.phase==='race')releaseSeat(r,p)
+    else if(r.phase==='lobby')unpair(r,p)
     const remaining=connected(r)
     if (!remaining.length) {
       stopActivity(r)

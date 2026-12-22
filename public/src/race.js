@@ -155,7 +155,7 @@ function ghostAt(t,r,elapsed){
   s.x=road.x;s.y=road.y;s.z=road.z;s.pitch=a.length>5?a[5]/1000:road.g;s.roll=road.bank
   s.jumpHeight=((a[4]||0)+((b[4]||0)-(a[4]||0))*f)/100
 }
-const hud=(r,touch)=>`<div class="hud ${touch?'touch':''} ${r.battle?'combat':''}">
+const hud=(r,touch)=>`<div class="hud ${r.gunner?'gunner':''} ${touch?'touch':''} ${r.battle?'combat':''}">
   <div class="timing"><small>${r.track.cfg.name}</small>
    <div class="timer"><span id="time">0:00.00</span><small id="penalty"></small></div>
    <div class="pb">${icon('clock')} ${r.party||r.battle?'Position':'Best'} <b id="personal">${r.party||r.battle?'':timeText(r.p.best[r.track.cfg.id]?.time)}</b></div>
@@ -166,6 +166,7 @@ const hud=(r,touch)=>`<div class="hud ${touch?'touch':''} ${r.battle?'combat':''
   <div id="note"><div class="noteBox"><svg id="turn" viewBox="0 0 56 54"><path id="arc" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="m30 4 15 14-15 14" stroke="currentColor" stroke-width="7" fill="none"/></svg><b id="grade"></b></div><span id="metres"></span></div>
   <div class="tools"><button id="wiper" class="square" data-do="wipe" title="Wipe windshield (V)" aria-label="Wipe windshield (V)">${icon('wipe')}<b>V</b></button>${square('recover','restart','Recover (+2 s)')}${square('camera','cam','Change camera')}${square('pause','pause',r.party?'Race menu':'Pause')}</div>
   <div id="count"></div><div id="flash"></div><div id="tagArea">${r.rivals.map(m=>`<b id="tag${m.id}">${esc(m.name)}</b>`).join('')}</div>
+  ${r.gunner?'<div class="sight"></div><div id="aimTip"></div>':''}
   ${powerDock(!!readPad(),r)}
   <canvas id="map" width="300" height="380"></canvas>
   <div class="distance">${icon('flag')}<b id="left"></b></div>
@@ -196,7 +197,9 @@ export class Race {
     if(!party)this.a.boostType=p.boost||NITRO
     this.rivals=party?.rivals||soloRivals(this.track,p)
     if(this.battle&&!party)this.field=[this.a,...this.rivals.map(r=>r.state)]
-    this.paint=party?.me.paint??p.paints[p.car]
+    this.gunner=!!party?.me.driver
+    this.aim={yaw:0,pitch:-.05}
+    this.paint=party?.driver?.paint??party?.me.paint??p.paints[p.car]
     this.peak=0;this.record=[];this.splits=[];this.point={}
     this.ticks=0;this.elapsed=-3;this.remainder=0;this.lastCount=4
     this.noteIndex=0;this.call=-1;this.spoken=-1;this.lastSpeech=-10;this.notice=0;this.hits=0;this.penalty=0
@@ -206,7 +209,7 @@ export class Race {
     this.paused=false;this.done=false
   }
   get place(){
-    if(this.party)return 1+this.party.standings.indexOf(this.party.me)
+    if(this.party)return 1+this.party.standings.indexOf(this.party.driver)
     let place=1
     for(const {state:s} of this.rivals){
       if(s.finished?s.time+s.penalty<this.a.time+this.a.penalty:s.dist>this.a.dist)place++
@@ -216,6 +219,7 @@ export class Race {
   prepare(g){
     this.g=g
     this.world=g.stage(this.track,this.a,this.paint,this.rivals)
+    this.world.gunnerAim=this.gunner?this.aim:null
     this.draw(0,false)
   }
   start(ui){
@@ -238,6 +242,15 @@ export class Race {
       this.idle.handbrake=!this.idle.brake
     }
     const input=this.paused?this.idle:requested
+    if(this.gunner){
+      if(!this.paused&&!this.a.crashLeft){
+        const angle=this.aim.yaw+input.steer*dt*1.85
+        this.aim.yaw=Math.atan2(Math.sin(angle),Math.cos(angle))
+        this.aim.pitch=clamp(this.aim.pitch+(input.gas-input.brake)*dt*.7,-1.1,.75)
+        this.party.aim(this.aim.yaw,this.aim.pitch,!!(input.powers&2))
+      }
+      input.powers=0
+    }else if(this.party?.me.gunner)input.powers&=1
     if(input.powers&&!this.a.crashLeft)this.powerHud?.request(input.powers)
     if(this.party){
       this.elapsed=this.party.elapsed
@@ -327,6 +340,7 @@ export class Race {
       this.world.draw(r.car,dt*(r.slow?.435:1),0,r.rivals,false,r)
       return
     }
+    if(this.gunner)return this.world.draw(this.a,dt,2,this.rivals,false)
     this.world.draw(this.a,dt,this.p.view,this.rivals,back)
     if(this.el)this.el.speed.closest('.hud').classList.toggle('inside',this.p.view===3&&!back&&!this.a.wreck)
     if(this.el)this.el.speed.closest('.dial').hidden=this.p.view===3&&!back&&!this.a.wreck
@@ -360,7 +374,7 @@ export class Race {
     put(e.left,km(Math.max(0,track.length-a.dist)))
     e.rpm.style.strokeDasharray=(100*a.rpm/7800).toFixed(1)+' 100'
     e.progress.style.transform='scaleX('+clamp(a.dist/track.length,0,1)+')'
-    if(this.party||this.battle)put(e.personal,this.place+' / '+(this.party?.room.players.length??this.field.length))
+    if(this.party||this.battle)put(e.personal,this.place+' / '+(this.party?.standings.length??this.field.length))
     e.wiper.classList.toggle('dirty',!!a.mud)
     e.wiper.hidden=this.p.view!==3
     this.powerHud?.update()

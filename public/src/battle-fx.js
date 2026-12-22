@@ -65,16 +65,17 @@ function tracers(){
 
 function fire(traces,part,a,y){
   const phase=a.machineGun/.16
-  const dx=sin(a.heading),dz=-cos(a.heading)
+  const yaw=a.heading+(a.manual?a.aimYaw:0)
+  const dx=sin(yaw),dz=-cos(yaw)
   for(let i=0;i<6;i++){
     const side=i<3?-1:1
-    const x=a.x+dx*1.85-dz*.72*side
-    const z=a.z+dz*1.85+dx*.72*side
-    const h=y+.93+1.85*a.pitch
+    const x=a.x+dx*(a.manual?.32:1.85)-dz*(a.manual?.14:.72)*side
+    const z=a.z+dz*(a.manual?.32:1.85)+dx*(a.manual?.14:.72)*side
+    const h=a.manual?y+1.52:y+.93+1.85*a.pitch
     const f=.96-.92*((phase+(i%3)*.5+(i<3?.25:0))%1)
     if(i%3===0){
       part.position.set(x,h,z)
-      part.rotation.set(a.pitch,-a.heading,phase*6,'YXZ')
+      part.rotation.set(a.manual?a.aimPitch:a.pitch,-yaw,phase*6,'YXZ')
       const size=.14*(1-f)**3+.022
       part.scale.set(size,size,size*2.5)
     }else{
@@ -162,10 +163,11 @@ class DriverEffects {
     this.jets=jets()
     this.mine=mine()
     this.rocket=rocket()
+    this.manualRocket=rocket()
     this.traces=tracers()
     this.burst=explosion()
     this.root=new T.Group()
-    this.root.add(this.dome,this.jets,this.mine,this.rocket,this.traces,this.burst)
+    this.root.add(this.dome,this.jets,this.mine,this.rocket,this.manualRocket,this.traces,this.burst)
     this.road={}
     this.fragment=new T.Object3D()
     root.add(this.root)
@@ -194,6 +196,12 @@ class DriverEffects {
       trap.position.set(p.x,p.y,p.z)
       trap.rotation.set(p.g,-p.h,p.bank,'YXZ')
       trap.userData.rim.scale.setScalar(1.1+.21*sin(time*15))
+    }
+    const projectile=this.manualRocket
+    projectile.visible=a.missile>0
+    if(projectile.visible){
+      projectile.position.set(a.mx,a.my,a.mz)
+      projectile.lookAt(a.mx+a.vx,a.my+a.vy,a.mz+a.vz)
     }
     const shot=this.rocket
     shot.visible=a.incoming>0

@@ -51,7 +51,17 @@ export class Party {
   get remaining() {
     return this.inRace ? Math.max(0,(this.room.endAt-now()-this._offset)/1000) : 0
   }
-  get standings() { return this.room ? this.room.players.slice().sort(rank) : [] }
+  get driver(){return this.room.players.find(m=>m.id===this.me.driver)||this.me}
+  get standings() { return this.room ? this.room.players.filter(m=>!m.driver).sort(rank) : [] }
+  crew(id){this._send({op:'crew',id})}
+  aim(yaw,pitch,fire){
+    const stamp=now()
+    const unchanged=this.lastYaw===yaw&&this.lastPitch===pitch
+    if(!fire&&stamp-this.lastAim<(unchanged?500:50))return
+    this.lastYaw=yaw;this.lastPitch=pitch
+    this.lastAim=stamp
+    this._send({op:'aim',round:this.room.round,yaw,pitch,fire})
+  }
 
   create({name='Driver',car=0,paint=0,owned=[0],builds=[],boost=1,license}={},stage=0,battle=false) {
     return this._open({op:'create',name,car,paint,owned,builds,boost,proof:license?.proof,stage,battle},license)
@@ -197,21 +207,23 @@ export class Party {
 
   _grid() {
     this.track=makeTrack(this.room.stage,this.room.battle)
-    this.state=spawn(this.track,this.me.car,this.me.slot,true,this.me.build)
-    this.state.boostType=this.me.boost
+    const d=this.driver
+    this.state=spawn(this.track,d.car,d.slot,true,d.build)
+    this.state.boostType=d.boost
+    this.state.manual=d.gunner?1:0
     this._auth={...this.state}
     this._pred={...this.state}
     this._keys=Object.keys(this.state)
     this._command=neutral()
     this._input=neutral()
     this._lastCmd=this._lastFrame=null
-    this._lastSend=-Infinity
+    this.lastAim=this._lastSend=-Infinity
     this._frameTick=this._authTick=this._seq=0
     this._pending=[]
     this._error={x:0,y:0,z:0,heading:0}
     this._actors.clear()
     for (const {id,car,paint,name,slot,boost,build} of this.room.players) {
-      if (id===this.id) continue
+      if (id===d.id||this.room.players.some(m=>m.id===id&&m.driver)) continue
       const state=spawn(this.track,car,slot,true,build)
       state.boostType=boost
       const history=Array.from({length:4},()=>({tick:0,state:{...state}}))
@@ -229,9 +241,9 @@ export class Party {
     for (let j=0;j<packet[3];j++) {
       const id=packet[i++], ack=packet[i++]
       const gas=packet[i++],brake=packet[i++],steer=packet[i++],flags=packet[i++]
-      const m=this.room.players[j]
+      const m=this.room.players.find(p=>p.id===id)
       let dest,actor
-      if (id===this.id) {
+      if (id===this.driver.id) {
         apply(this._command,gas,brake,steer,flags)
         while (this._pending.length && this._pending[0].seq<=ack) this._pending.shift()
         dest=this._auth
@@ -260,7 +272,7 @@ export class Party {
 
   _controls(input,tick,stamp) {
     const gas=quantize(input.gas), brake=quantize(input.brake), steer=quantize(input.steer)
-    const powers=this.elapsed>=0 ? input.powers&(this.room.battle?3:1) : 0
+    const powers=this.elapsed>=0 ? input.powers&(this.room.battle&&!this.me.gunner?3:1) : 0
     const flags=(input.handbrake?1:0)|(input.assist!==false?2:0)|(input.reset?4:0)|(powers<<3)|(input.wipe?128:0)
     const prev=this._lastCmd, age=stamp-this._lastSend
     const changed=!prev || gas!==prev.gas || brake!==prev.brake || steer!==prev.steer || flags!==prev.flags
@@ -348,7 +360,7 @@ export class Party {
     const t=Math.max(0,(stamp+this._offset-this.room.startAt)/TICK)
     const target=Math.max(this._authTick,this._frameTick,Math.min(Math.floor(t),this._authTick+maxLead))
     if (this.me.time==null && !this.me.dnf) {
-      this._controls(input,target+1,stamp)
+      if(!this.me.driver)this._controls(input,target+1,stamp)
       this._predict(target,delta)
     }
     this._interpolate(t)

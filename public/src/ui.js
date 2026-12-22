@@ -233,13 +233,20 @@ const cycle=(what,name,active,ico)=>`<div class="cycle">${active?square(what+':-
 export function lobby(p,qr,canChangeCar=true){
   const {room:r,me,host,canStart}=p
   const s=stages[r.stage]
+  function seat(m){
+    if(!r.battle)return ''
+    if(m.driver||m.gunner)return m===me?'<button class="seat" data-do="crew:0">Unpair</button>':''
+    if(m===me||me.driver||me.gunner)return ''
+    if(m.offer===me.id)return '<button class="seat" data-do="crew:0">Cancel invite</button>'
+    return `<button class="seat" data-do="crew:${m.id}">${me.offer===m.id?'Accept seat':'Invite co-driver'}</button>`
+  }
   const ready=r.players.filter(m=>m.ready).length
   return `<div class="page lobby${r.players.length===6?' fullRoom':''}">
     ${header('Party lobby','leave',`<span class="pageCount">${r.players.length} <em>/ 6</em> ${icon('team')}</span>`)}
     <div class="partyGrid"><div>
       <div class="members">${r.players.map(m=>`<div><span class="portrait" style="background:${paints[m.paint]?.color||cars[m.car].color}">${helmet()}</span>
         <strong>${esc(m.name)}${m===me?' <small>You</small>':''}</strong>
-        <span>${cars[m.car].name}</span>
+        <span>${m.driver?'Co-driver · '+esc(r.players.find(d=>d.id===m.driver).name):m.gunner?'Driver · '+cars[m.car].name:cars[m.car].name}</span>${seat(m)}
         <b class="${m.ready?'ready':''}">${m.id===r.host?'Host':m.ready?'Ready':'Waiting'}</b></div>`).join('')}</div>
       <div class="share"><button data-do="qr" class="qr" aria-label="Enlarge invitation QR code" title="Enlarge invitation QR code">${qr}</button><div>
         <small>Party code</small><h3>${r.code}</h3>
@@ -254,8 +261,8 @@ export function lobby(p,qr,canChangeCar=true){
         <button data-do="battleMode" aria-pressed="${r.battle}" ${host?'':'disabled'}>${icon('battle')}Battle Rally</button>
       </div>
       ${cycle('stage',s.name,host,'road')}
-      ${cycle('car',cars[me.car].name,canChangeCar,'car')}
-      <p>${r.battle?'Collect loot boxes for weapons. Two hits wreck a car.':'Race with contact and garage powers.'} Fastest time wins.</p>
+      ${cycle('car',cars[p.driver.car].name,!me.driver&&canChangeCar,'car')}
+      <p>${r.battle?'Invite a co-driver to aim and fire loot weapons. The driver steers and boosts.':'Race with contact and garage powers.'} Fastest time wins.</p>
     </div></div>
     <footer>${btn('leave','Leave party','back')}<div class="spacer"></div>
     <p>${r.players.length===1?'Waiting for another driver':ready+' of '+r.players.length+' ready'}</p>
@@ -267,7 +274,7 @@ export function results(run,p,stats){
   const party=run.party
   const finished=party?.room.phase==='results'
   const dnf=party?.me.dnf
-  const pos=party?party.standings.findIndex(m=>m.id===party.id)+1:run.place
+  const pos=party?party.standings.findIndex(m=>m.id===party.driver.id)+1:run.place
   const t=run.track.cfg
   const time=party?party.me.time:run.a.time+run.a.penalty
   return `<div class="page results">
@@ -292,4 +299,4 @@ export function results(run,p,stats){
     </footer>
   </div>`
 }
-export const standings=p=>p.standings.map((m,i)=>`<div class="row ${m===p.me?'you':''}"><span>${pad(i+1)} &nbsp; ${esc(m.name)}</span>${p.room.battle?`<em>${m.kos} KO</em>`:''}<b>${m.dnf?'DNF':m.time!=null?timeText(m.time):Math.floor(m.progress/p.track.length*100)+'%'}</b></div>`).join('')
+export const standings=p=>p.standings.map((m,i)=>`<div class="row ${m===p.driver?'you':''}"><span>${pad(i+1)} &nbsp; ${esc(m.name)}${m.gunner?' + '+esc(p.room.players.find(q=>q.id===m.gunner).name):''}</span>${p.room.battle?`<em>${m.kos} KO</em>`:''}<b>${m.dnf?'DNF':m.time!=null?timeText(m.time):Math.floor(m.progress/p.track.length*100)+'%'}</b></div>`).join('')

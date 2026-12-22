@@ -272,7 +272,7 @@ function finish(){
   }
   if(r.party?.room.phase==='results'&&!stats.counted){
     stats.counted=true
-    if(!r.party.me.dnf&&r.party.standings[0].id===r.party.id){data.wins++;save()}
+    if(!r.party.me.dnf&&r.party.standings[0].id===r.party.driver.id){data.wins++;save()}
   }
   page('results',UI.results(r,data,stats))
 }
@@ -472,6 +472,7 @@ function handle(action){
     }
     case 'stage':party.stage(toggle(party.room.stage,arg,stages.length));break
     case 'classicMode':case 'battleMode':party.mode(id==='battleMode');break
+    case 'crew':party.crew(arg);break
     case 'ready':party.ready();break
     case 'startParty':party.start();break
     case 'cancelLoad':party.cancel();break
@@ -566,6 +567,9 @@ document.addEventListener('pointerdown',e=>{
     if(power && e.button===0){
       e.preventDefault()
       handle(power.dataset.do)
+    }else if(race.gunner&&!looking&&e.button===0&&!e.target.closest('button,[data-do]')&&!race.replay.active){
+      looking={id:e.pointerId,x:e.clientX,y:e.clientY,aim:race.aim,...race.aim}
+      e.target.setPointerCapture(e.pointerId)
     }else if(data.view===3&&!looking&&e.button===0&&!e.target.closest('button,[data-do]')&&!race.replay.active){
       looking={id:e.pointerId,x:e.clientX,y:e.clientY,world:race.world}
       e.target.setPointerCapture(e.pointerId)
@@ -578,6 +582,16 @@ document.addEventListener('pointerdown',e=>{
 })
 document.addEventListener('pointermove',e=>{
   if(looking?.id===e.pointerId){
+    if(looking.aim){
+      const dx=e.clientX-looking.x,dy=e.clientY-looking.y
+      if(Math.hypot(dx,dy)>3)looking.dragged=true
+      if(!looking.dragged)return
+      const k=(e.pointerType==='touch'?3.5:2.25)/Math.min(innerWidth,innerHeight)
+      const angle=looking.yaw+dx*k
+      looking.aim.yaw=Math.atan2(Math.sin(angle),Math.cos(angle))
+      looking.aim.pitch=clamp(looking.pitch-dy*k,-1.1,.75)
+      return
+    }
     const k=3.1/Math.min(innerWidth,innerHeight)
     looking.world.pan=clamp((e.clientX-looking.x)*k,-1.52,1.57)
     looking.world.nod=clamp((looking.y-e.clientY)*k,-.77,.56)
@@ -589,7 +603,9 @@ document.addEventListener('pointermove',e=>{
 })
 for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{
   if(looking?.id===e.pointerId){
-    looking.world.pan=looking.world.nod=0
+    if(looking.aim){
+      if(name==='pointerup'&&!looking.dragged&&race?.aim===looking.aim)handle('power:2')
+    }else looking.world.pan=looking.world.nod=0
     looking=null
   }
   ctrl.up(e);if(name==='pointerup'&&drag&&bay&&!dialog&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6){

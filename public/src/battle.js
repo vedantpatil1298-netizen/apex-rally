@@ -1,3 +1,4 @@
+import {minePoint,fireManual} from './gunnery.js'
 export const NITRO=1, ROCKET=2, SHIELD=4, MINE=8, GUN=16, GRIP=32
 export const boosts=[
   {id:NITRO,name:'Nitrous',icon:'nitro',timer:'nitroWait',effect:'nitro',cooldown:12,cost:0,tip:'Extra acceleration and speed for 5 seconds.'},
@@ -18,7 +19,8 @@ export const batteryLane=i=>lanes[i%lanes.length]
 export const batteryAt=i=>batteryStart+i*batterySpacing
 
 export function battleState(slot){
-  return {slot,boostType:NITRO,loot:0,gripTime:0,gripWait:0,machineGun:0,gunX:0,gunY:0,gunZ:0,armor:2,kos:0,pickups:0,nextBattery:0,
+  return {slot,manual:0,aimYaw:0,aimPitch:0,missile:0,mx:0,my:0,mz:0,vx:0,vy:0,vz:0,
+    boostType:NITRO,loot:0,gripTime:0,gripWait:0,machineGun:0,gunX:0,gunY:0,gunZ:0,armor:2,kos:0,pickups:0,nextBattery:0,
     nitro:0,shield:0,wreck:0,hit:0,blocked:0,directHit:0,deflected:0,
     nitroWait:0,rocketWait:0,shieldWait:0,mineWait:0,
     mine:0,mineDist:0,mineLane:0,fire:0,incoming:0,attacker:0,launchDist:0,launchLane:0}
@@ -68,12 +70,15 @@ export function updatePowers(track,a,input,dt){
     }
   }
   if(track.battle && request&ROCKET && a.loot){
+    if(a.loot===ROCKET&&a.manual&&a.missile)return true
     if(a.loot===ROCKET)a.fire=1
     if(a.loot===GUN)a.machineGun=1.2
     if(a.loot===MINE){
+      const point=a.manual?minePoint(track,a,{yaw:a.aimYaw,pitch:a.aimPitch}):null
+      if(a.manual&&!point)return true
       a.mine=8
-      a.mineDist=a.dist-3
-      a.mineLane=a.offset
+      a.mineDist=point?.dist??a.dist-3
+      a.mineLane=point?.lane??a.offset
       a.mineWait=.5
     }
     a.loot=0
@@ -128,9 +133,14 @@ function strike(target,source){
 
 // Run once after every driver has moved. Slots stay fixed through a race,
 // including disconnects, so an in-flight rocket cannot switch targets.
-export function resolveBattle(field){
+export function resolveBattle(field,track,dt=.01){
   for(const a of field){
-    if(a.finished || a.crashLeft || a.wreck)continue
+    if(a.finished || a.crashLeft || a.wreck){
+      a.missile=0
+      continue
+    }
+    if(a.manual||a.missile)fireManual(track,field,a,strike,dt)
+    if(a.manual)continue
     if(a.machineGun>0){
       let victim=null,range=90
       const dx=Math.sin(a.heading),dz=-Math.cos(a.heading)
