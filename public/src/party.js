@@ -53,13 +53,13 @@ export class Party {
   }
   get standings() { return this.room ? this.room.players.slice().sort(rank) : [] }
 
-  create({name='Driver',car=0,paint=0,owned=[0],boost=1,license}={},stage=0,battle=false) {
-    return this._open({op:'create',name,car,paint,owned,boost,proof:license?.proof,stage,battle},license)
+  create({name='Driver',car=0,paint=0,owned=[0],builds=[],boost=1,license}={},stage=0,battle=false) {
+    return this._open({op:'create',name,car,paint,owned,builds,boost,proof:license?.proof,stage,battle},license)
   }
-  join(code,{name='Driver',car=0,paint=0,owned=[0],boost=1,license}={}) {
+  join(code,{name='Driver',car=0,paint=0,owned=[0],builds=[],boost=1,license}={}) {
     code=String(code).trim()
     if (!/^\d{6}$/.test(code)) return Promise.reject(new Error('Enter a six-digit party code.'))
-    return this._open({op:'join',name,car,paint,owned,boost,proof:license?.proof,code},license)
+    return this._open({op:'join',name,car,paint,owned,builds,boost,proof:license?.proof,code},license)
   }
   update({name,car,paint}) { this._send({op:'update',name,car,paint}) }
   stage(stage) { this._send({op:'stage',stage}) }
@@ -197,7 +197,7 @@ export class Party {
 
   _grid() {
     this.track=makeTrack(this.room.stage,this.room.battle)
-    this.state=spawn(this.track,this.me.car,this.me.slot,true)
+    this.state=spawn(this.track,this.me.car,this.me.slot,true,this.me.build)
     this.state.boostType=this.me.boost
     this._auth={...this.state}
     this._pred={...this.state}
@@ -210,9 +210,9 @@ export class Party {
     this._pending=[]
     this._error={x:0,y:0,z:0,heading:0}
     this._actors.clear()
-    for (const {id,car,paint,name,slot,boost} of this.room.players) {
+    for (const {id,car,paint,name,slot,boost,build} of this.room.players) {
       if (id===this.id) continue
-      const state=spawn(this.track,car,slot,true)
+      const state=spawn(this.track,car,slot,true,build)
       state.boostType=boost
       const history=Array.from({length:4},()=>({tick:0,state:{...state}}))
       this._actors.set(id,{id,car,paint,name,state,history,command:neutral(),

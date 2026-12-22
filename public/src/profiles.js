@@ -1,10 +1,11 @@
+import {slots,validBuild,part,fit} from './tuning.js'
 import {cars,stages,paints} from './data.js'
 import {boosts} from './battle.js'
-export const prices=[0,350,750,2400,1200,650,1800,3200]
+export const prices=[0,1500,6200,21000,9500,3400,14500,30000]
 const base='apex-rally-v1',active=base+'-current'
 const valid=k=>k===base||/^apex-rally-v1-\d+$/.test(k)
 export function profile(saved={}){
-  const initial={name:'Driver',xp:0,credits:0,car:0,paints:[],unlocked:[0],owned:[0],boost:1,boosts:[1],stage:0,
+  const initial={name:'Driver',xp:0,credits:0,car:0,paints:[],unlocked:[0],builds:[],parts:[],owned:[0],boost:1,boosts:[1],stage:0,
     best:[],battleBest:[],runs:0,speed:0,wins:0,gold:0,view:0,volume:.54,muted:false,
     quality:'auto',fps:false,touch:false,assist:true,voice:true,solo:'best'}
   if(saved&&Array.isArray(saved.best)&&stages[saved.stage]&&cars[saved.car]){
@@ -17,6 +18,12 @@ export function profile(saved={}){
   p.boosts=boosts.filter(b=>!b.cost||p.boosts.includes(b.id)).map(b=>b.id)
   if(!p.boosts.includes(p.boost))p.boost=1
   p.paints=cars.map((_,i)=>paints[p.paints[i]]&&p.unlocked.includes(p.paints[i])?p.paints[i]:0)
+  p.parts=cars.map((_,id)=>slots.map((s,i)=>1|(Number(p.parts?.[id]?.[i])&((1<<s.length)-1))))
+  p.builds=cars.map((_,id)=>{
+    let code=validBuild(p.builds?.[id])
+    slots.forEach((_,i)=>{if(!(p.parts[id][i]&(1<<part(code,i))))code=fit(code,i,0)})
+    return code
+  })
   p.best=stages.map((_,i)=>p.best[i]??null)
   p.battleBest=stages.map((_,i)=>p.battleBest[i]??null)
   return p

@@ -668,3 +668,48 @@ select{font-size:.88rem;max-width:48%;padding:.58rem .62rem}
 .crashCard small,.crashCard b{font-weight:900;letter-spacing:.14em;font-size:clamp(11px,min(3vw,2.2vh),23px);color:var(--gold)}
 .crashCard span{color:#b8bdca;font-size:clamp(12px,2vh,22px)}
 @keyframes reportIn{from{opacity:0;transform:translateY(10px)}}
+
+/* Service bay */
+.tune{background:linear-gradient(#0a112295,transparent 30%,#060b160a 40%,#060b16f7 96%);padding:3vh 4vw 1.6vh;gap:1vh}
+.tuneCar{font-weight:900;font-style:italic;text-shadow:0 .12em .3em #000;color:var(--gold)}
+.tuneControls{margin-top:auto;display:grid;gap:1.2vh;min-width:0;position:relative;grid-template-columns:100%}
+.tuneTabs,.partSlots,.partCards{display:flex;gap:.45vw;overflow:auto;scrollbar-width:thin;scrollbar-color:#ffca24 #1b2232}
+.tuneTabs button,.partSlots button,.partCards button{background:#0c1322ed;border:1px solid #ffffff45;padding:0 1vw;height:5vh;flex:none;color:white;font-size:clamp(10px,1.05vw,19px);font-weight:900;font-style:italic;text-transform:uppercase}
+.tuneTabs .chosen,.partSlots [aria-pressed=true]{background:var(--gold);color:#10131b}
+.paint .tuneTabs{margin-top:auto;z-index:2}
+.paint footer{margin-top:0}
+.partSlots{max-width:68%}
+.partSlots button{padding:0 .7vw;height:6vh;font-size:clamp(10px,.88vw,18px)}
+.partSlots button:hover,.partCards button:hover,.tuneTabs button:hover{border-color:var(--gold)}
+.partInfo{display:flex;justify-content:space-between;align-items:center;min-height:8vh;gap:1rem}
+.partInfo h3{font-size:min(2vw,3.6vh);text-shadow:0 2px 4px #111}
+.partInfo small{background:#74b8ff;padding:.25em .48em;color:#101827;font-size:.48em;vertical-align:middle}
+.partInfo p{margin:.45vh 0 0;font-size:clamp(10px,1vw,18px);text-shadow:0 1px 4px black}
+.partInfo .btn{min-width:21vw;height:6.8vh;font-weight:900;font-style:italic;white-space:nowrap}
+.partInfo .btn:disabled{opacity:1;background:#262d3de8;color:#ffd873}
+.partInfo .installed:disabled{color:#7af3b2}
+.partCards button{height:17vh;width:max(10vw,16vh);position:relative;padding:0;border-top:3px solid var(--tier);background:linear-gradient(145deg,#424b5d,#141b29);overflow:hidden}
+.partCards button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--gold);border-color:var(--gold)}
+.partCards img{width:100%;height:85%;object-fit:contain;position:absolute;left:0;top:4%}
+.partCards span,.partCards b{position:absolute;left:4px;background:#0b101dec;padding:3px 5px;font-size:clamp(9px,.8vw,15px);font-style:normal}
+.partCards b{top:3px;color:#ffe694}
+.partCards span{bottom:4px;right:4px;text-align:left}
+.tuneKeys{text-align:right;font-size:1.55vh;font-weight:800;color:#dde3f2}
+.tuneStats{position:absolute;right:4vw;bottom:34vh;width:28vw;background:#0a101def;padding:1.4vh 1vw;border:1px solid #ffffff47}
+.tuneStats>div{display:grid;grid-template-columns:25% 26% 49%;align-items:center;height:3.15vh;font-size:clamp(9px,.87vw,17px);font-weight:800}
+.tuneStats i{background:#343d50;height:.85vh;position:relative}
+.tuneStats em,.tuneStats u{position:absolute;inset:0;background:#69efb7}
+.tuneStats u{background:white;opacity:.84}
+.tuneStats span{text-align:right;white-space:nowrap;text-transform:none}
+.gain{color:#64f3af}.loss{color:#ff8973}
+@media(max-aspect-ratio: 6/5){
+ .tuneStats{width:50vw;bottom:auto;top:18vh;padding:1vh 1.5vw}
+ .tuneStats>div{grid-template-columns:37% 63%;font-size:clamp(9px,2.35vw,14px)}
+ .tuneStats i,.tuneKeys{display:none}
+ .partSlots{max-width:100%}
+ .partSlots button,.tuneTabs button{padding:0 3vw}
+ .partInfo h3{font-size:4vw}
+ .partInfo .btn{font-size:2.7vw;padding:1vw;min-width:33vw;white-space:normal}
+ .partCards button{width:30vw;height:15vh}
+ .tuneControls{gap:1.5vh}
+}

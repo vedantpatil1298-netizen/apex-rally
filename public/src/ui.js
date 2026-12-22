@@ -1,4 +1,5 @@
 import {cars,paints,stages,km,timeText} from './data.js'
+import {specFor} from './tuning.js'
 import {prices} from './profiles.js'
 import {powers,boosts} from './battle.js'
 const paths={
@@ -117,7 +118,7 @@ export function stageSelect(p,chosen){
   </div>`
 }
 export function garage(p){
-  const car=cars[p.car]
+  const car=specFor(p.car,p.builds[p.car])
   return `<div class="page bay">
     ${header('My garage','back',money(p.credits))}
     <div class="bayTitle"><h3>${car.name} ${badge(car)}</h3><small>${car.drive} · ${car.power} hp · ${car.type}</small></div>
@@ -125,28 +126,28 @@ export function garage(p){
     <div class="garageHint">Drag to look around</div>
     <footer>
       ${btn('cars','Change car','car')}
-      ${btn('paint','Customize','paint')}
+      ${btn('tune','Customize','paint')}
       ${btn('boosts','Powers','nitro')}
       ${btn('play','Drive','play','primary')}
     </footer>
   </div>`
 }
 export function carSelect(p,choice,photos){
-  const car=cars[choice]
+  const car=specFor(choice,p.builds[choice])
   const stock=p.admin?cars:cars.slice(0,8)
   const owned=p.admin||p.owned.includes(choice),cost=prices[choice]??0
   const performance=[[car.top/23,'Top speed'],[car.accel,'Acceleration'],[(car.grip-.72)*25,'Grip'],[car.balance*8,'Handling']]
   return `<div class="page catalog vehicles">
     ${header('Change car','back',catalogNav('model',choice,stock.length))}
     <div class="catalogBody">
-    <div class="stageChoices">${stock.map((c,i)=>`<button data-do="model:${i}" style="--car:${paints[p.paints[i]]?.color||c.color}" aria-pressed="${i===choice}"><b>${p.admin||p.owned.includes(i)?'OWNED':prices[i]+' CR'}</b><img src="${photos[i]}" alt="${c.name}"><div>${badge(c)}<strong>${c.name}</strong></div></button>`).join('')}</div>
+    <div class="stageChoices">${stock.map((c,i)=>`<button data-do="model:${i}" style="--car:${paints[p.paints[i]]?.color||c.color}" aria-pressed="${i===choice}"><b>${p.admin||p.owned.includes(i)?'OWNED':prices[i].toLocaleString('en-US')+' CR'}</b><img src="${photos[i]}" alt="${c.name}"><div>${badge(c)}<strong>${c.name}</strong></div></button>`).join('')}</div>
     <div class="specs">
       <div class="bars">${performance.map(([n,label])=>`<div>${label}<span>${Array.from({length:10},(_,i)=>`<i class="${i<Math.round(n)-1?'on':i<Math.round(n)?'last':''}"></i>`).join('')}</span></div>`).join('')}</div>
       <div class="specText"><small>${car.type} · ${car.drive}</small><h3>${car.name}</h3><p>${car.blurb}</p>
         <div class="stats">${[[car.top+' km/h','Top speed'],[car.power+' hp','Power'],[car.torque+' Nm','Torque'],[car.mass+' kg','Weight'],[car.gears,'Gears']].map(([v,k])=>`<span><b>${v}</b>${k}</span>`).join('')}</div>
       </div>
     </div></div>
-    <footer>${btn('back','Back','back')}<div class="spacer"></div>${money(p.credits)}${btn('selectCar',owned?'Select car':'Buy for '+cost+' CR',owned?'check':'lock','primary',!owned&&p.credits<cost)}</footer>
+    <footer>${btn('back','Back','back')}<div class="spacer"></div>${money(p.credits)}${btn('selectCar',owned?'Select car':'Buy for '+cost.toLocaleString('en-US')+' CR',owned?'check':'lock','primary',!owned&&p.credits<cost)}</footer>
   </div>`
 }
 export function customize(p,choice){
@@ -154,6 +155,7 @@ export function customize(p,choice){
   return `<div class="page bay paint">${header('Customize','back',money(p.credits))}
     <div class="bayTitle"><h3>${cars[p.car].name}</h3><small>${paint.name} ${owned?'':' · '+paint.cost+' CR'}</small></div>
     <div class="drag" id="orbit"></div>
+    <div class="tuneTabs"><button class="chosen">Looks</button><button data-do="tune">Performance</button></div>
     <footer>
       <div class="palette">${paints.map(({color,name},i)=>`<button style="--swatch:${color||cars[p.car].color}" title="${name}" aria-label="${name}" data-do="color:${i}" aria-pressed="${choice===i}">${!p.unlocked.includes(i)?icon('lock'):i===p.paints[p.car]?icon('check'):''}</button>`).join('')}</div>
       ${btn('applyPaint',owned?'Apply paint':'Unlock for '+paint.cost+' CR',owned?'check':'paint','primary',!owned&&p.credits<paint.cost)}

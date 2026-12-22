@@ -192,7 +192,7 @@ export class Race {
     this.p=p;this.audio=audio;this.party=party
     this.track=party?.track||makeTrack(p.stage,battle)
     this.battle=this.track.battle
-    this.a=party?.state||spawn(this.track,p.car,battle?1:0,true)
+    this.a=party?.state||spawn(this.track,p.car,battle?1:0,true,p.builds?.[p.car])
     if(!party)this.a.boostType=p.boost||NITRO
     this.rivals=party?.rivals||soloRivals(this.track,p)
     if(this.battle&&!party)this.field=[this.a,...this.rivals.map(r=>r.state)]

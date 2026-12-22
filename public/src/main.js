@@ -1,3 +1,5 @@
+import {slots,part,purchase} from './tuning.js'
+import {performancePage} from './performance.js'
 import * as UI from './ui.js'
 import {cars,stages,paints,clamp} from './data.js'
 import {RallyAudio} from './audio.js'
@@ -64,7 +66,7 @@ async function unlockOwner(){
     const result=await authorize(field.value)
     if(dialog!=='owner'||$('ownerPassword')!==field)return
     license=result
-    original={car:data.car,boost:data.boost,paints:[...data.paints],unlocked:[...data.unlocked]}
+    original={builds:[...data.builds],car:data.car,boost:data.boost,paints:[...data.paints],unlocked:[...data.unlocked]}
     data.admin=true
     data.car=8
     data.unlocked=paints.map((_,i)=>i)
@@ -136,6 +138,17 @@ async function openGarage(){
     page('garage',UI.garage(data));bay.draw()
   }catch(e){if(key===token)failLoad(e)}
 }
+let slot=0,partChoice=0
+function tune(i,n=part(data.builds[data.car],i)){
+  slot=i;partChoice=n
+  page('tune',performancePage(data,i,n,gfx))
+  bay.preview(i,n)
+  bay.draw()
+  for(const row of ['.partCards','.partSlots']){
+    const el=ui.querySelector(row+' [aria-pressed=true]')
+    el.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+}
 function chooseCar(){
   choice=data.car
   canvas.hidden=true
@@ -165,7 +178,7 @@ function back(){
   switch(screen){
     case 'garage':case 'records':case 'results':case 'lobby':home();break
     case 'stages':if(from==='garage')openGarage();else home();break
-    case 'cars':case 'paint':returnGarage();break
+    case 'cars':case 'paint':case 'tune':returnGarage();break
     case 'race':pause();break
     case 'loading':if(party.room)party.cancel();else home();break
   }
@@ -306,7 +319,7 @@ async function connect(action){
   if(requestPending)return
   if($('name'))data.name=cleanName($('name').value)
   const code=$('code')?.value||''
-  const member={name:data.name,car:data.car,paint:paint(),owned:ownedCars(),boost:data.boost,license}
+  const member={name:data.name,car:data.car,paint:paint(),owned:ownedCars(),builds:data.builds,boost:data.boost,license}
   requestPending=true;save()
   try{
     if(action==='join')await party.join(code,member)
@@ -432,7 +445,13 @@ function handle(action){
         notify(cars[choice].name+' purchased')
       }
       data.car=choice;save();returnGarage();break
-    case 'paint':choice=paint();page('paint',UI.customize(data,choice));break
+    case 'tune':tune(slot);break
+    case 'slot':tune(arg);break
+    case 'part':tune(slot,arg);break
+    case 'install':
+      if(screen==='tune'&&purchase(data,slot,partChoice)){save();tune(slot);notify('Part equipped')}
+      break
+    case 'paint':bay.change(data.car,paint());bay.draw();choice=paint();page('paint',UI.customize(data,choice));break
     case 'color':
       choice=arg;bay.change(data.car,choice);bay.draw();page('paint',UI.customize(data,choice));break
     case 'applyPaint':
@@ -497,12 +516,18 @@ function shortcut(code){
   if(screen==='home'){
     if(next)mark(toggle(selected,next,UI.mainMenu.length))
     if(code==='Enter'||code==='Space')handle(UI.mainMenu[selected][0])
+  }else if(screen==='tune'){
+    if(code==='KeyQ'||code==='KeyE')tune(toggle(slot,code==='KeyQ'?-1:1,slots.length))
+    else if(next)tune(slot,toggle(partChoice,next,slots[slot].length))
+    if(code==='Enter')handle('install')
+    if(code==='KeyR')handle('paint')
   }else if(['cars','stages','paint'].includes(screen)){
+    if(screen==='paint'&&code==='KeyR')return handle('tune')
     const count={cars:data.admin?cars.length:8,stages:stages.length,paint:paints.length}[screen]
     if(next)handle(({cars:'model',stages:'course',paint:'color'})[screen]+':'+toggle(choice,next,count))
     else if(code==='Enter')handle(({cars:'selectCar',stages:'selectStage',paint:'applyPaint'})[screen])
   }else if(screen==='garage'){
-    const choice={Digit1:'cars',Digit2:'paint',Digit3:'boosts',Enter:'play'}[code]
+    const choice={Digit1:'cars',Digit2:'tune',Digit3:'boosts',Enter:'play'}[code]
     if(choice)handle(choice)
   }else if(screen==='lobby'&&code==='Enter'){
     if(!party.host)party.ready()
@@ -580,7 +605,7 @@ document.addEventListener('fullscreenchange',()=>{
 window.addEventListener('resize',()=>{
   if(!gfx)return
   gfx.resize()
-  if(screen==='garage'||screen==='paint')bay?.draw()
+  if(screen==='garage'||screen==='paint'||screen==='tune')bay?.draw()
   if(race?.world){if(race.done)race.world.finish(race.a);else race.draw(0)}
 })
 window.addEventListener('pagehide',()=>{if(party.connected)party.leave()})

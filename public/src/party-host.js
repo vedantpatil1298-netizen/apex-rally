@@ -1,6 +1,7 @@
 // All timing, car movement, penalties and finish positions are owned here.
 // The browser only submits controls, never positions or claimed completion times.
 const randomInt = (min,max) => { const n=new Uint32Array(1); crypto.getRandomValues(n); return min + n[0] % (max-min) }
+import {validBuild} from './tuning.js'
 import { cars, paints, stages, clamp } from './data.js'
 import { DT, makeTrack, spawn, step, resolveCollisions } from './physics.js'
 import {verify} from './license.js'
@@ -81,7 +82,7 @@ function arm(room) {
   clearTimeout(room.loading)
   room.track = makeTrack(room.stage,room.battle)
   for (const p of room.peers) {
-    p.sim = spawn(room.track,p.member.car,p.member.slot,true)
+    p.sim = spawn(room.track,p.member.car,p.member.slot,true,p.member.build)
     p.sim.boostType=p.member.boost
     p.command = { gas:0, brake:0, steer:0, handbrake:false, assist:true, reset:false }
     p.queue = []
@@ -203,6 +204,7 @@ export function hostParties(wss,info) {
   const rooms=new Map()
 
   function enter(p,m,authorized=false) {
+    p.builds=cars.map((_,i)=>validBuild(m.builds?.[i]))
     p.owned=Array.isArray(m.owned)?m.owned:[0]
     if(!authorized)p.owned=p.owned.filter(i=>i!==8)
     if(!p.owned.includes(m.car))return fail(p.ws,'Choose a car from your garage.')
@@ -225,7 +227,7 @@ export function hostParties(wss,info) {
     }
     p.room=room
     const id=room.nextId++
-    p.member={id,boost:[1,4,32].includes(m.boost)?m.boost:1,name:driverName(m.name,room,id),car:m.car,paint:m.paint,connected:true,
+    p.member={id,build:p.builds[m.car],boost:[1,4,32].includes(m.boost)?m.boost:1,name:driverName(m.name,room,id),car:m.car,paint:m.paint,connected:true,
       slot:0,ready:id===room.host,loaded:false,progress:0,rawTime:null,penalty:0,time:null,dnf:false,kos:0}
     room.peers.push(p)
     const link=(info.lan || info.url) + '/?party=' + room.code
@@ -299,6 +301,7 @@ export function hostParties(wss,info) {
         if (valid(m.car,cars) && me.car!==m.car) {
           if(!p.owned.includes(m.car))return fail(ws,'Buy this car in My Garage first.')
           me.car=m.car
+          me.build=p.builds[m.car]
           me.ready=host
         }
         if (valid(m.paint,paints)) me.paint=m.paint

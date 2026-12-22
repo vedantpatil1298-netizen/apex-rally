@@ -1,5 +1,7 @@
 import * as T from '../vendor/three.js'
 import {cars,clamp} from './data.js'
+import {model} from './parts.js'
+import {disposeTree} from './carGeometry.js'
 import {createCar} from './car.js'
 import {createCockpit} from './cockpit.js'
 import {landscape} from './scenery.js'
@@ -111,7 +113,18 @@ class Workshop {
     this.height=2.14
     this.change(id,paint)
   }
+  preview(i,n){
+    if(this.part)disposeTree(this.part)
+    this.part=null
+    this.car.wheels[0].visible=true
+    this.slot=i
+    if(i==null)return
+    const close=i>=4&&i<=6
+    this.car.wheels[0].visible=!close
+    this.part=model(i,n,!close,close).attach(this.scene,new T.MeshPhongMaterial({vertexColors:true}),false,false)
+  }
   change(id,paint){
+    if(this.part)this.preview(null)
     if(this.car){this.car.root.removeFromParent();this.car.dispose()}
     this.car=createCar(id,paint)
     this.scene.add(this.car.root)
@@ -125,11 +138,33 @@ class Workshop {
     cam.fov=2*Math.atan(Math.tan(35*PI/360)*max(1,1.27/cam.aspect))*180/PI
     cam.position.set(-radius*sin(this.angle),this.height,-radius*cos(this.angle))
     cam.lookAt(0,.73,0)
+    if(this.part){
+      const wheel=this.car.wheels[0].position
+      const close=this.slot>=4&&this.slot<=6
+      if(close){
+        cam.position.set(wheel.x-2.65,1.03,wheel.z-.94)
+        cam.lookAt(wheel.x,.11,wheel.z-.28)
+        this.part.position.copy(wheel)
+        this.part.position.x-=.12
+        if(this.slot===4)this.part.position.y+=.055
+        this.part.rotation.y=-1.82
+        this.part.scale.setScalar(this.slot===4?.29:.37)
+      }else{
+        cam.position.set(-5.3,2.45,-6.8)
+        cam.lookAt(0,-.26,0)
+        const height=3.8*Math.tan(cam.fov*PI/360)
+        this.part.position.set((cam.aspect<1.2?-.55:-.37)*height*cam.aspect,height*.28,-3.8)
+        this.part.position.applyQuaternion(cam.quaternion).add(cam.position)
+        this.part.rotation.y=-2.03
+        this.part.scale.setScalar(height*min(.285,cam.aspect*.28))
+      }
+    }
     cam.updateProjectionMatrix()
     renderer.render(this.scene,cam)
   }
   dispose(){
     this.car.dispose()
+    if(this.part)disposeTree(this.part)
     this.bay.dispose()
     this.g.apply()
   }

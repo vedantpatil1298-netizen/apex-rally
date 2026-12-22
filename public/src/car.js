@@ -866,5 +866,5 @@ export function createCar(id=0,paint=0,low=false) {
       if(braking)brakes.color.multiplyScalar(2.3);
     }
   }
-  return {root,shadow,update,setAirHeight,hitNumber,dispose:()=>disposeTree(root)};
+  return {root,wheels,shadow,update,setAirHeight,hitNumber,dispose:()=>disposeTree(root)};
 }

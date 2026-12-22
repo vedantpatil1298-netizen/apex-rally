@@ -1,6 +1,7 @@
 // The server and browser use this same deterministic, fixed-step model.
 // Positive heading turns right from -Z. Distance follows the course centreline.
-import {stages,cars,clamp} from './data.js'
+import {specFor} from './tuning.js'
+import {stages,clamp} from './data.js'
 import {battleState,updatePowers,collectBattery} from './battle.js'
 export const DT=0.01
 export const CRASH_SECONDS=5.4
@@ -120,10 +121,10 @@ function position(track,a) {
   a.pitch=a.jumpPitch+a.bodyPitch
   a.roll=road.bank+a.bodyRoll
 }
-export function spawn(track,carId=0,slot=0,withPowers=track.battle){
+export function spawn(track,carId=0,slot=0,withPowers=track.battle,build=0){
   // Two lanes with enough room for the longest car in each starting row.
   const row=slot?min(2,Math.floor((slot-1)/2)):0
-  const a={car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
+  const a={build,car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
     brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,crashLeft:0,checkpoint:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
     jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
@@ -136,7 +137,7 @@ function recover(track,a,crashed=false) {
   const {time,penalty,hits,checkpoint}=a
   const dist=crashed?checkpoint:max(0,a.dist)
   // Manual recovery must not restore armor or clear pending attacks.
-  Object.assign(a,spawn(track,a.car,0,false))
+  Object.assign(a,spawn(track,a.car,0,false,a.build))
   if(a.nitro!==undefined)a.nitro=0
   a.checkpoint=checkpoint
   a.dist=dist;a.time=time;a.penalty=penalty+(crashed?0:2);a.hits=hits;a.resetWait=1
@@ -209,7 +210,7 @@ export function step(track,a,input) {
     return
   }
   if(input.reset && !a.resetWait){recover(track,a);return}
-  const spec=cars[a.car]
+  const spec=specFor(a.car,a.build)
   track.at(a.dist,road)
   const v=abs(a.speed), rev=a.speed<-.1, dir=rev?-1:1
   const assist=input.assist!==false
@@ -231,7 +232,9 @@ export function step(track,a,input) {
     a.jumpVelocity=along*road.g
     a.jumpPitch=atan(road.g)
   }
-  const mu=track.cfg.mu*spec.grip*(1-.41*loose)*(a.gripTime>0?1.22:1)
+  const surface=track.cfg.surface
+  const matched=spec.springs===(surface==='Snow'?2:surface==='Tarmac'?3:1)
+  const mu=track.cfg.mu*spec.grip*(matched?1.055:1)*(1-.41*loose)*(a.gripTime>0?1.22:1)
   const g=airborne?0:gravity*mu
   // Holding brake at rest engages reverse, with a short neutral zone while braking.
   if(v<.55 && pedal>.25 && !gas) a.stopped+=DT
@@ -247,7 +250,7 @@ export function step(track,a,input) {
   const gearLimit=gear=>top*(.138+.862*gear/spec.gears)
   a.shift=max(0,a.shift-DT)
   if(!reversing && !a.shift) {
-    if(v>gearLimit(a.gear)*.977 && a.gear<spec.gears){a.gear++;a.shift=.14}
+    if(v>gearLimit(a.gear)*.977 && a.gear<spec.gears){a.gear++;a.shift=spec.shiftTime}
     else if(a.gear>1 && v<gearLimit(a.gear-1)*.78){a.gear--;a.shift=.075}
   }
   const rpm=clamp(900+v/(reversing?12:gearLimit(a.gear))*6700+420*a.throttle+hand*a.throttle*1200,900,7800)
@@ -261,7 +264,7 @@ export function step(track,a,input) {
   if(boosting && !airborne)engine+=6*min(1,a.nitro*3)
   if((reversing && a.speed<-10) || (!reversing && a.speed>top+(boosting?11:0))) engine=0
   const drag=.00085*v*v+(airborne?0:.30+loose*(1.3+v*.191)+(.38+v*.019)*(1-a.throttle))
-  const braking=clamp(a.brake+hand*.56+(gas && a.speed<-.3?1:0),0,1)*g*1.05
+  const braking=clamp(a.brake+hand*.56+(gas && a.speed<-.3?1:0),0,1)*g*1.05*spec.brakeGain
   // Speed-sensitive rack with faster unwind for keyboard taps.
   const slip=abs(a.side)/max(5,v)
   const slide=clamp((slip-.08)/.22,0,1)
@@ -272,8 +275,8 @@ export function step(track,a,input) {
   const l=spec.wheelbase,front=l*.47,rear=l-front
   // Blend immediate load transfer with the suspension's delayed response.
   const transfer=clamp((braking-engine)*.009-a.bodyPitch*1.12,-.075,.122)
-  const frontLimit=g*(.53+transfer)*(1-.21*a.brake)*(spec.drive==='FWD'?1-.145*a.throttle:1)
-  const rearLimit=g*(.47-transfer)*(1-.64*hand)*(spec.drive==='RWD'?1-.18*a.throttle:1)
+  const frontLimit=g*(.53+transfer+spec.bias)*(1-.21*a.brake)*(spec.drive==='FWD'?1-.145*a.throttle:1)
+  const rearLimit=g*(.47-transfer-spec.bias)*(1-.64*hand)*(spec.drive==='RWD'?1-.18*a.throttle:1)
   const sf=a.steer*dir-atan((a.side+front*a.yaw)/max(4,v))
   const sr=-atan((a.side-rear*a.yaw)/max(4,v))
   // Tyres using most of their grip for braking have less left to turn.
@@ -340,14 +343,14 @@ export function step(track,a,input) {
   // Damped chassis motion continues across steering reversals and settles
   // after compression, independently of the tyre and airborne integrators.
   const pitchTarget=clamp((engine-(braking+drag)*dir*min(1,v))*.004,-.051,.047)
-  const rollTarget=clamp(lateral*.007,-.105,.105)
+  const rollTarget=clamp(lateral*.007/spec.stiffness,-.105,.105)
   a.pitchRate+=((pitchTarget-a.bodyPitch)*180-18*a.pitchRate)*DT
-  a.rollRate+=((rollTarget-a.bodyRoll)*152-15*a.rollRate)*DT
+  a.rollRate+=((rollTarget-a.bodyRoll)*152*spec.stiffness-15*Math.sqrt(spec.stiffness)*a.rollRate)*DT
   a.bodyPitch+=a.pitchRate*DT
   a.bodyRoll+=a.rollRate*DT
   const rough=(track.cfg.surface==='Tarmac'?.0013:.005)+.017*loose
   const bump=airborne?0:rough*(sin(a.dist*1.81)+sin(a.dist*3.07)+sin(a.dist*.58))*min(1,v/14)
-  a.vertical+=((bump-a.heave)*245-a.vertical*16)*DT
+  a.vertical+=((bump-a.heave)*245*spec.stiffness-a.vertical*16*Math.sqrt(spec.stiffness))*DT
   a.heave+=a.vertical*DT
   if(airborne)flight(track,a,worldY,ds)
   if(a.crashLeft)a.dist=min(a.dist,track.length-.001)
@@ -378,7 +381,7 @@ function collide(track,a,b){
   const ds=(b.dist-a.dist)*scale,dx=b.offset-a.offset
   const ca=cos(a.heading-road.h),sa=sin(a.heading-road.h)
   const cb=cos(b.heading-road.h),sb=sin(b.heading-road.h)
-  const first=cars[a.car],second=cars[b.car]
+  const first=specFor(a.car,a.build),second=specFor(b.car,b.build)
   const halfA=.83*first.wheelbase,halfB=.83*second.wheelbase,width=.91
 
   // Test both axes of both oriented rectangles. The least overlap gives the
