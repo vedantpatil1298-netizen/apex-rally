@@ -1,7 +1,7 @@
 import {CRASH_SECONDS} from './physics.js'
 
 const capacity=80, approach=1.8
-const continuous=['x','y','z','heading','dist','offset','speed','side','yaw','pitch','roll','bodyPitch','bodyRoll','heave','jumpHeight','steer','time','rpm','skid','offroad','throttle','brake']
+const continuous=['x','y','z','heading','dist','offset','speed','side','yaw','pitch','roll','bodyPitch','bodyRoll','heave','jumpHeight','tumble','mud','steer','time','rpm','skid','offroad','throttle','brake']
 const jokes=[
   'The road turned. You had other plans.',
   'Your co-driver just opened the bus timetable.',
@@ -27,7 +27,7 @@ export class CrashReplay {
     this.active=false
   }
   capture(a,rivals,force=false){
-    if(!force && a.time-this.last<.03)return
+    if(!force && a.time-this.last<.043)return
     this.last=a.time
     const frame=this.frames[this.head]??={car:{},others:[]}
     Object.assign(frame.car,a)
@@ -53,18 +53,18 @@ export class CrashReplay {
     const elapsed=CRASH_SECONDS-left
     // Run up at normal speed, then stretch the last half second of motion.
     const t=elapsed-.5
-    const relative=t<1.3?t-approach:(t-2.45)*(.5/1.15)
-    const stamp=this.end+Math.min(0,relative)
+    const relative=t<1.3?t-approach:(t-2.05)*2/3
+    const stamp=this.end+relative
     let i=0
     while(i+2<this.count && this.at(i+1).car.time<stamp)i++
     const a=this.at(i),b=this.at(Math.min(i+1,this.count-1))
     const f=Math.max(0,Math.min(1,(stamp-a.car.time)/Math.max(.0001,b.car.time-a.car.time)))
     pose(this.car,a.car,b.car,f)
     this.rivals.forEach((r,j)=>pose(r.state,a.others[j],b.others[j],f))
-    this.phase=t<0?'impact':t<2.85?'film':'message'
-    this.hit=t>=2.45
+    this.phase=t<0?'impact':t<3.87?'film':'message'
+    this.hit=t>=2.05
     if(this.hit){
-      const kick=Math.sin((t-2.45)*16)*Math.exp(-(t-2.45)*7)
+      const kick=Math.sin((t-2.05)*16)*Math.exp(-(t-2.05)*7)
       this.car.bodyPitch-=kick*.13
       this.car.heave-=kick*.085
       this.car.speed=0

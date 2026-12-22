@@ -110,6 +110,18 @@ export function makeTrack(stageId,battle=false) {
       return mix(b[i],b[i+1],f-i)
     }
   }
+  // Index by road metre so all drivers encounter the same hazards in O(1).
+  track.hazards=[]
+  track.atMetre=[]
+  for(let i=0,d=33;d<track.length-25;i++,d+=47+((i*17+stageId*11)%37)){
+    if(jumps.some(j=>abs(j-d)<19)||splits.some(j=>abs(j-d)<12))continue
+    const rock=i%2===1,side=(i+stageId*2)%4<2?1:-1
+    const bend=notes.find(n=>d>=n.at-12&&d<n.end+22)
+    const lane=rock&&bend?bend.dir:side
+    const h={rock,d,x:lane*(rock?(bend?track.half-.93:2.55+(i%3)*.31):.9+(i%3)*.6),w:rock?.43:1.95,r:rock?.5:3.15}
+    track.hazards.push(h)
+    for(let k=d-6;k<=d+6;k++)track.atMetre[k]=h
+  }
   return track
 }
 
@@ -127,7 +139,7 @@ export function spawn(track,carId=0,slot=0,withPowers=track.battle,build=0){
   const a={build,car:carId,dist:row?-5.6*row:0,offset:slot?(slot%2?-1.85:1.85):0,
     x:0,y:0,z:0,speed:0,side:0,heading:0,yaw:0,steer:0,rpm:930,gear:1,shift:0,
     brake:0,throttle:0,handPressure:0,skid:0,offroad:0,impact:0,impactSpeed:0,hits:0,crashLeft:0,checkpoint:0,bodyPitch:0,bodyRoll:0,pitchRate:0,rollRate:0,
-    jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
+    mud:0,wet:0,stone:0,spin:0,tumble:0,launch:0,jumpHeight:0,jumpVelocity:0,jumpPitch:0,landing:0,
     pitch:0,roll:0,heave:0,vertical:0,penalty:0,finished:0,time:0,resetWait:0,stopped:0}
   if(withPowers)Object.assign(a,battleState(slot||1))
   position(track,a)
@@ -149,6 +161,9 @@ function recover(track,a,crashed=false) {
 function hardHit(a,deltaV){
   const speed=Math.hypot(a.speed,a.side)*3.6
   if(deltaV<16 || speed<70 || a.crashLeft)return
+  // Convert part of the impact energy into a launch and angular momentum.
+  a.launch=min(6.4,deltaV*.207)
+  a.spin=(sign(a.offset)||sign(a.side)||1)*min(5.8,deltaV*.14)
   a.crashLeft=CRASH_SECONDS
   a.impactSpeed=speed
   a.resetWait=CRASH_SECONDS
@@ -197,11 +212,38 @@ export function step(track,a,input) {
   if(a.crashLeft){
     if(withPowers)updatePowers(track,a,{},DT)
     a.crashLeft=max(0,a.crashLeft-DT)
-    a.speed=a.side=a.yaw=a.pitchRate=a.rollRate=0
+    const age=CRASH_SECONDS-a.crashLeft
+    if(a.launch){
+      const ground=track.at(a.dist,road)
+      const direction=a.heading-ground.h
+      const ds=clamp(a.speed*cos(direction)-a.side*sin(direction),-8,8)*DT
+      const height=a.y+a.jumpHeight
+      a.dist=clamp(a.dist+ds,-13,track.length-.001)
+      const lateral=clamp(a.speed*sin(direction)+a.side*cos(direction),-5,5)
+      a.offset+=lateral*DT
+      const bound=track.wall(sign(a.offset),a.dist)
+      a.offset=clamp(a.offset,-bound,bound)
+      a.heading+=a.yaw*DT
+      a.yaw*=.986
+      a.speed*=.976;a.side*=.976
+      a.jumpVelocity=age<=DT*1.01?a.launch:a.jumpVelocity-gravity*DT
+      a.jumpHeight=height+a.jumpVelocity*DT-track.point(a.dist,a.offset,0,road).y
+      a.tumble+=a.spin*DT
+      a.jumpPitch=atan(road.g)-a.jumpVelocity*.056
+      if(a.jumpHeight<=0){
+        a.jumpHeight=0;a.landing=1
+        a.launch=0;a.jumpVelocity=0
+        a.spin=0
+      }
+    }else{
+      a.speed=a.side=a.yaw=0
+      a.tumble=approach(a.tumble,Math.round(a.tumble/PI)*PI,16)
+    }
+    a.pitchRate=a.rollRate=0
     a.bodyPitch*=.9;a.bodyRoll*=.9
     a.throttle=0;a.rpm=930
     if(a.crashLeft<1e-6 || input.reset)recover(track,a,true)
-    else position(track,a)
+    else {position(track,a);a.roll+=a.tumble}
     return
   }
   if(withPowers && !updatePowers(track,a,input,DT)){
@@ -234,7 +276,14 @@ export function step(track,a,input) {
   }
   const surface=track.cfg.surface
   const matched=spec.springs===(surface==='Snow'?2:surface==='Tarmac'?3:1)
-  const mu=track.cfg.mu*spec.grip*(matched?1.055:1)*(1-.41*loose)*(a.gripTime>0?1.22:1)
+  a.mud=max(0,a.mud-DT)
+  a.stone=max(0,a.stone-DT)
+  const obstacle=track.atMetre?.[Math.floor(a.dist)]
+  const wet=!!(obstacle&&!obstacle.rock&&!airborne&&
+    ((a.dist-obstacle.d)/obstacle.r)**2+(max(0,abs(a.offset-obstacle.x)-.78)/obstacle.w)**2<1)
+  if(wet&&!a.wet&&v>3)a.mud=3.5
+  a.wet=wet?1:0
+  const mu=(wet?.83:1)*track.cfg.mu*spec.grip*(matched?1.055:1)*(1-.41*loose)*(a.gripTime>0?1.22:1)
   const g=airborne?0:gravity*mu
   // Holding brake at rest engages reverse, with a short neutral zone while braking.
   if(v<.55 && pedal>.25 && !gas) a.stopped+=DT
@@ -263,7 +312,7 @@ export function step(track,a,input) {
   let engine=(reversing?-1:1)*min(g*.92,driveForce)*a.throttle*(a.shift>.06?.23:1)
   if(boosting && !airborne)engine+=6*min(1,a.nitro*3)
   if((reversing && a.speed<-10) || (!reversing && a.speed>top+(boosting?11:0))) engine=0
-  const drag=.00085*v*v+(airborne?0:.30+loose*(1.3+v*.191)+(.38+v*.019)*(1-a.throttle))
+  const drag=(wet?v*.072:0)+.00085*v*v+(airborne?0:.30+loose*(1.3+v*.191)+(.38+v*.019)*(1-a.throttle))
   const braking=clamp(a.brake+hand*.56+(gas && a.speed<-.3?1:0),0,1)*g*1.05*spec.brakeGain
   // Speed-sensitive rack with faster unwind for keyboard taps.
   const slip=abs(a.side)/max(5,v)
@@ -318,6 +367,17 @@ export function step(track,a,input) {
   const outSpeed=speed*sin(d)+a.side*cos(d)
   a.dist+=ds
   a.offset+=outSpeed*DT
+  if(obstacle?.rock&&!airborne&&!a.stone&&abs(a.dist-obstacle.d)<1.96&&abs(a.offset-obstacle.x)<1.23){
+    a.stone=.75
+    const deflect=sign(a.offset-obstacle.x)||1
+    const force=v*clamp(1-abs(a.offset-obstacle.x)*.45,.3,1)
+    impact(a,force)
+    hardHit(a,force*.63)
+    a.speed*=a.crashLeft?.34:.76
+    a.side+=deflect*min(4,force*.21)
+    a.yaw+=deflect*min(.85,force*.045)
+    a.vertical+=min(1.5,force*.13)
+  }
   // Reflect the outward component at the barrier while preserving body heading.
   const sideSign=sign(a.offset), limit=track.wall(sideSign,a.dist)
   if(abs(a.offset)>limit){

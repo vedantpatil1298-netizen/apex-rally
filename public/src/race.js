@@ -296,6 +296,7 @@ export class Race {
       }
     }
     if(clip.active){
+      if(a.time-clip.end<1.5)clip.capture(a,this.rivals)
       clip.sample(a.crashLeft)
       const film=clip.phase==='film'
       this.el.replay.hidden=clip.phase==='impact'

@@ -53,7 +53,7 @@ export const thumb=id=>`<div class="pic pic${id}"></div>`
 export const money=n=>`<span class="money"><i>CR</i> ${n.toLocaleString('en-US')}</span>`
 export const header=(label,action='back',trail='')=>`<header>${square(action,'back','Back')}<h2>${label}</h2>${trail}</header>`
 export const modal=(title,body,close='close')=>`<div class="veil"><section role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h2>${title}</h2>${square(close,'close','Close')}</header>${body}</section></div>`
-export const controls=()=>`<div class="keylist">${[['Accelerate','W','↑'],['Brake / hold to reverse','S','↓'],['Steer','A D','← →'],['Handbrake','Space'],['Recover (+2 s)','R'],['Change camera','C'],['Look back','B'],['Pause / menu','Esc'],['Mute','M']].map(([label,...keys])=>`<div>${label}<span>${keys.map(k=>`<kbd>${k}</kbd>`).join(' / ')}</span></div>`).join('')}</div>
+export const controls=()=>`<div class="keylist">${[['Accelerate','W','↑'],['Brake / hold to reverse','S','↓'],['Steer','A D','← →'],['Handbrake','Space'],['Recover (+2 s)','R'],['Change camera','C'],['Cockpit free look','Drag'],['Look back','B'],['Pause / menu','Esc'],['Mute','M']].map(([label,...keys])=>`<div>${label}<span>${keys.map(k=>`<kbd>${k}</kbd>`).join(' / ')}</span></div>`).join('')}</div>
   <p>On a gamepad, use the left stick, triggers and A for the handbrake. On phones, use the on-screen buttons.</p>
   <small>Battle Rally</small>
   ${powerGuide()}

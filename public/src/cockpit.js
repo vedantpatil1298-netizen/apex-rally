@@ -1,3 +1,4 @@
+import {dirtGlass} from './hazards.js'
 import {createPassenger} from './passenger.js'
 import * as T from '../vendor/three.js'
 import {cars, paints, clamp} from './data.js'
@@ -53,11 +54,13 @@ function buildCabin(root,paint,accent) {
   // A-pillar spacing follows the viewport, independent of the dash width.
   const cage=new Batch()
   for(const side of sides){
+    if(side===1)continue
     const foot=onPlane(side*1.12,-.65,.687), top=onPlane(side*.51,1.17,.318)
     cage.bar(foot,top,.055,rubber,.066)
     cage.tube(onPlane(side*1.066,-.63,.617),onPlane(side*.51,.968,.276),.019,paint,8)
     cage.bar(onPlane(side*1.037,-.63,.586),onPlane(side*.5,.968,.262),.007,gunmetal)
   }
+  cage.bar([.95,-.21,-.72],[.87,.43,-.49],.06,paint)
   cage.box([0,.322,-.296],[.93,.083,.031],black)
   cage.tube([-.283,.261,-.272],[.283,.261,-.272],.014,paint,8)
   return cage.attach(root,cabinMaterial(),false,false)
@@ -231,10 +234,22 @@ export function createCockpit(camera,carId,paintId,track) {
   const cage=buildCabin(root,paint,accent)
   const wheel=steeringWheel(driver,accent)
   const updateInstruments=instruments(driver)
-  const passenger=createPassenger(root)
+  createPassenger(root)
+  const splash=dirtGlass(root)
+  const walls=new Batch()
+  for(const x of [-.54,1.24]){
+    walls.box([x,-.55,0],[.045,.72,1.6],rubber)
+    walls.box([x,-.231,0],[.055,.04,1.55],paint)
+    walls.box([x,.05,.32],[.063,.72,.073],paint)
+  }
+  walls.box([.34,.44,.12],[1.81,.04,1.18],gunmetal)
+  walls.box([.34,-.83,0],[1.81,.04,1.45],rubber)
+  walls.attach(root,cabinMaterial(),false,false)
   const glass=windshield(root)
-  camera.add(root)
-  function update(state,dt,look){
+  const mount=new T.Group()
+  mount.add(root);camera.add(mount)
+  function update(state,dt,look,turn){
+    mount.quaternion.copy(turn).invert()
     // Head motion relative to the chassis, in projected screen coordinates.
     // Shear by depth so the dash and navigator move as one cabin.
     root.matrixAutoUpdate=false
@@ -244,7 +259,7 @@ export function createCockpit(camera,carId,paintId,track) {
     const c=Math.cos(lean)*scale,s=Math.sin(lean)*scale
     root.matrix.set(c,-s,look*scale,0,s,c,-nod*scale,0,0,0,1,0,0,0,0,1)
     root.matrixWorldNeedsUpdate=true
-    cage.scale.x=camera.aspect*.79
+    cage.scale.x=Math.max(1.32,camera.aspect*.79)
     const fit=clamp(camera.aspect/1.32,.52,1)
     driver.scale.set(.82*fit,.82*fit,1)
     driver.position.y=-(1-fit)*.29
@@ -253,7 +268,7 @@ export function createCockpit(camera,carId,paintId,track) {
     glass.position.x=(Math.min(1,camera.aspect/1.48)-1)*.49*.85
     wheel(state,dt)
     updateInstruments(state)
-    passenger(state,track.notes.find(n=>n.at>=state.dist),camera.aspect)
+    splash(state)
   }
-  return {root,update,dispose:()=>disposeTree(root)}
+  return {root,update,dispose:()=>disposeTree(mount)}
 }

@@ -1,3 +1,4 @@
+import {hazards,spray} from './hazards.js'
 import * as T from '../vendor/three.js'
 import {cars,clamp} from './data.js'
 import {model} from './parts.js'
@@ -268,7 +269,7 @@ class Marks {
         for(let k=0;k<6;k++){
           const last=k===0||k===2||k===3
           const u=s*.795+(k===2||k===3||k===4?.106:-.106)
-          const bank=a.roll-a.bodyRoll
+          const bank=a.roll-a.bodyRoll-a.tumble
           this.pos.setXYZ(i++,last?p.x+this.dx*u:x+dx*u,(last?p.y:y)+u*bank,last?p.z+this.dz*u:z+dz*u)
         }
         this.next=(this.next+1)%this.count
@@ -284,6 +285,11 @@ class Stage {
     this.g=g;this.t=t;this.id=t.cfg.id;this.c=climates[this.id]
     const scene=this.scene=new T.Scene()
     this.scenery=landscape(scene,t)
+    hazards(scene,t)
+    this.spray=spray(scene)
+    this.viewTurn=new T.Quaternion()
+    this.eye=new T.Euler(0,0,0,'YXZ')
+    this.pan=this.nod=0
     this.sky=sky(scene,this.id)
     scene.fog=new T.FogExp2(this.c.fog,.0062)
     scene.add(new T.HemisphereLight(this.c.ambient,this.c.bounce,this.c.fill))
@@ -332,12 +338,13 @@ class Stage {
     }
   }
   place(car,a,dt){
-    car.root.position.set(a.x,a.y+a.jumpHeight+.015,a.z)
-    const grade=a.pitch-a.bodyPitch,bank=a.roll-a.bodyRoll
+    const clearance=a.crashLeft?.79*(1-cos(a.roll))+.16*abs(sin(a.roll)):0
+    car.root.position.set(a.x,a.y+a.jumpHeight+clearance+.015,a.z)
+    const grade=a.pitch-a.bodyPitch,bank=a.roll-a.bodyRoll-a.tumble
     this.t.at(a.dist,this.road)
     const theta=a.heading-this.road.h
-    car.root.rotation.set(grade*cos(theta)+bank*sin(theta),-a.heading,bank*cos(theta)-grade*sin(theta),'YXZ')
-    car.setAirHeight(a.jumpHeight,a.jumpHeight?Math.atan(this.road.g)-grade:0)
+    car.root.rotation.set(grade*cos(theta)+bank*sin(theta),-a.heading,bank*cos(theta)-grade*sin(theta)+a.tumble,'YXZ')
+    car.setAirHeight(a.jumpHeight+clearance,a.jumpHeight?Math.atan(this.road.g)-grade:0)
     const vibration=roadShake(a)
     const shake=sin(a.time*66)*vibration
     car.update(dt,a.speed,a.steer,a.brake,a.bodyPitch,a.bodyRoll+shake*.007,a.heave+shake*.014)
@@ -345,6 +352,7 @@ class Stage {
   draw(a,dt,view=0,rivals=[],lookBack=false,replay=null){
     const {camera:cam,renderer,level}=this.g
     this.scenery.update(a,level,dt)
+    this.spray(a)
     this.scene.fog.density=[.0095,.0069,.0052][level]
     this.sky.position.set(a.x,a.y,a.z)
     this.t.at(a.dist+20,this.road)
@@ -456,7 +464,14 @@ class Stage {
     this.boostFov=ease(this.boostFov,a.nitro>0?6:0,1-exp(-dt*6))
     cam.fov=(driver?portrait?88:78:(close?67:wide?56:52)+min(7,v*.155)+(portrait?9:0))+this.boostFov
     cam.updateProjectionMatrix()
-    if(driver)this.cockpit.update(a,dt,this.gaze/Math.tan(cam.fov*PI/360))
+    if(driver){
+      const k=1-exp(-dt*13)
+      this.eye.y=ease(this.eye.y,-this.pan,k)
+      this.eye.x=ease(this.eye.x,this.nod,k)
+      this.viewTurn.setFromEuler(this.eye)
+      cam.quaternion.multiply(this.viewTurn)
+      this.cockpit.update(a,dt,this.gaze/Math.tan(cam.fov*PI/360),this.viewTurn)
+    }
     renderer.render(this.scene,cam)
   }
   finish(a){

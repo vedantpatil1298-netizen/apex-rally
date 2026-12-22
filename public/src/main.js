@@ -556,6 +556,7 @@ document.addEventListener('focusin',e=>{
   const node=e.target.closest('.menuItem')
   if(node&&!dialog)mark(UI.mainMenu.findIndex(v=>v[0]===node.dataset.do))
 })
+let looking=null
 document.addEventListener('pointerdown',e=>{
   document.body.classList.remove('usingPad')
   audio.unlock()
@@ -564,6 +565,9 @@ document.addEventListener('pointerdown',e=>{
     if(power && e.button===0){
       e.preventDefault()
       handle(power.dataset.do)
+    }else if(data.view===3&&!looking&&e.button===0&&!e.target.closest('button,[data-do]')&&!race.replay.active){
+      looking={id:e.pointerId,x:e.clientX,y:e.clientY,world:race.world}
+      e.target.setPointerCapture(e.pointerId)
     }else ctrl.down(e)
   }
   if(bay&&e.target.id==='orbit'){
@@ -572,12 +576,22 @@ document.addEventListener('pointerdown',e=>{
   }
 })
 document.addEventListener('pointermove',e=>{
+  if(looking?.id===e.pointerId){
+    const k=3.1/Math.min(innerWidth,innerHeight)
+    looking.world.pan=clamp((e.clientX-looking.x)*k,-1.52,1.57)
+    looking.world.nod=clamp((looking.y-e.clientY)*k,-.77,.56)
+  }
   if(!drag||!bay)return
   bay.angle=drag.angle+(e.clientX-drag.x)*.008
   bay.height=clamp(drag.height+(e.clientY-drag.y)*.012,1.02,4.45)
   bay.draw()
 })
-for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{ctrl.up(e);if(name==='pointerup'&&drag&&bay&&!dialog&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6){
+for(const name of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(name,e=>{
+  if(looking?.id===e.pointerId){
+    looking.world.pan=looking.world.nod=0
+    looking=null
+  }
+  ctrl.up(e);if(name==='pointerup'&&drag&&bay&&!dialog&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6){
   const rect=canvas.getBoundingClientRect()
   if(bay.hitNumber((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2))ownerPanel()
 }drag=null})
