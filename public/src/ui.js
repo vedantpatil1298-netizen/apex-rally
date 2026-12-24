@@ -235,14 +235,22 @@ export function lobby(p,qr,canChangeCar=true){
   const s=stages[r.stage]
   function seat(m){
     if(!r.battle)return ''
-    if(m.driver||m.gunner)return m===me?'<button class="seat" data-do="crew:0">Unpair</button>':''
-    if(m===me||me.driver||me.gunner)return ''
-    if(m.offer===me.id)return '<button class="seat" data-do="crew:0">Cancel invite</button>'
-    return `<button class="seat" data-do="crew:${m.id}">${me.offer===m.id?'Accept seat':'Invite co-driver'}</button>`
+    if(m.driver||m.gunner||m===me||me.driver||me.gunner||m.inviteTo===me.id)return ''
+    if(me.inviteTo===m.id)return `<button class="seat" data-do="cancelSeat:${m.id}">Cancel invite</button>`
+    return me.inviteTo?'':`<button class="seat" data-do="inviteSeat:${m.id}">Invite co-driver</button>`
   }
   const ready=r.players.filter(m=>m.ready).length
   return `<div class="page lobby${r.players.length===6?' fullRoom':''}">
     ${header('Party lobby','leave',`<span class="pageCount">${r.players.length} <em>/ 6</em> ${icon('team')}</span>`)}
+    ${p.invitations.length?'<div class="seatList">':''}
+    ${p.invitations.map(m=>`<div class="seatRequest" role="status">
+      <strong>${esc(m.name)} invited you to be their co-driver</strong>
+      <button class="seat" data-do="acceptSeat:${m.id}">Accept seat</button>
+      <button class="seat secondary" data-do="declineSeat:${m.id}">Decline</button>
+    </div>`).join('')}
+    ${p.invitations.length?'</div>':''}
+    ${me.driver||me.gunner?`<div class="seatRequest paired" role="status"><strong>Paired · You’re the ${me.driver?'co-driver':'driver'} with ${esc(r.players.find(m=>m.id===(me.driver||me.gunner)).name)}</strong>
+      <button class="seat secondary" data-do="unpairSeat:0">Unpair</button></div>`:''}
     <div class="partyGrid"><div>
       <div class="members">${r.players.map(m=>`<div><span class="portrait" style="background:${paints[m.paint]?.color||cars[m.car].color}">${helmet()}</span>
         <strong>${esc(m.name)}${m===me?' <small>You</small>':''}</strong>

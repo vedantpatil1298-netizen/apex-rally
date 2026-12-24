@@ -53,7 +53,8 @@ export class Party {
   }
   get driver(){return this.room.players.find(m=>m.id===this.me.driver)||this.me}
   get standings() { return this.room ? this.room.players.filter(m=>!m.driver).sort(rank) : [] }
-  crew(id){this._send({op:'crew',id})}
+  get invitations(){return this.room.players.filter(m=>m.inviteTo===this.id)}
+  crew(id,action){this._send({op:'crew',id,action})}
   aim(yaw,pitch,fire){
     const stamp=now()
     const unchanged=this.lastYaw===yaw&&this.lastPitch===pitch

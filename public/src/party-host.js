@@ -56,13 +56,18 @@ function stopActivity(room) {
   room.track = room.field = room.loop = room.loading = room.packet = null
 }
 
+function clearInvites(room,p){
+  for(const q of room.peers){
+    if(q===p||q.member.inviteTo===p.member.id)q.member.inviteTo=0
+  }
+}
 function unpair(room,p){
+  clearInvites(room,p)
   for(const q of room.peers){
     if(q===p||q.member.driver===p.member.id||q.member.gunner===p.member.id){
       q.member.driver=q.member.gunner=0
       q.member.ready=q.member.id===room.host
     }
-    if(q===p||q.member.offer===p.member.id)q.member.offer=0
   }
 }
 function lobby(room,reason) {
@@ -72,7 +77,7 @@ function lobby(room,reason) {
   for(const p of room.peers)if(!p.member.connected||p.member.dnf)unpair(room,p)
   room.peers = connected(room)
   for (const p of room.peers) {
-    Object.assign(p.member,{slot:0,ready:p.member.id === room.host,loaded:false,
+    Object.assign(p.member,{inviteTo:0,slot:0,ready:p.member.id === room.host,loaded:false,
       time:null,rawTime:null,penalty:0,progress:0,dnf:false,kos:0})
     p.sim = p.queue = null
   }
@@ -271,7 +276,7 @@ export function hostParties(wss,info) {
     p.room=room
     const id=room.nextId++
     p.member={id,build:p.builds[m.car],boost:[1,4,32].includes(m.boost)?m.boost:1,name:driverName(m.name,room,id),car:m.car,paint:m.paint,connected:true,
-      slot:0,ready:id===room.host,loaded:false,progress:0,rawTime:null,penalty:0,time:null,dnf:false,kos:0}
+      inviteTo:0,slot:0,ready:id===room.host,loaded:false,progress:0,rawTime:null,penalty:0,time:null,dnf:false,kos:0}
     room.peers.push(p)
     const link=(info.lan || info.url) + '/?party=' + room.code
     send(ws,JSON.stringify({op:'welcome',id,link,room:roomData(room),at:clock(),t:m.t}))
@@ -337,13 +342,32 @@ export function hostParties(wss,info) {
     switch(m.op) {
       case 'crew':{
         if(!r.battle)return
-        if(!m.id){unpair(r,p);break}
+        if(m.action==='unpair'){unpair(r,p);break}
+        if(m.action==='cancel'){
+          if(me.inviteTo===m.id)me.inviteTo=0
+          break
+        }
         const other=r.peers.find(q=>q.member.id===m.id)
-        if(!other||other===p||me.driver||me.gunner||other.member.driver||other.member.gunner)return
-        if(me.offer===m.id){
-          unpair(r,p);unpair(r,other)
-          me.driver=m.id;other.member.gunner=me.id
-        }else other.member.offer=me.id
+        if(!other||other===p||me.driver||me.gunner||other.member.driver||other.member.gunner){
+          broadcast(r)
+          return fail(ws,'That seat is no longer available.')
+        }
+        if(m.action==='invite'){
+          if(other.member.inviteTo===me.id)return broadcast(r)
+          if(me.inviteTo&&me.inviteTo!==m.id)return fail(ws,'Cancel your current invitation first.')
+          me.inviteTo=m.id
+          if(m.id!==r.host)other.member.ready=false
+        }else if(m.action==='accept'||m.action==='decline'){
+          if(other.member.inviteTo!==me.id){
+            broadcast(r)
+            return fail(ws,'That invitation has been withdrawn.')
+          }
+          if(m.action==='decline')other.member.inviteTo=0
+          else{
+            unpair(r,p);unpair(r,other)
+            me.driver=m.id;other.member.gunner=me.id
+          }
+        }else return
         break
       }
       case 'mode':

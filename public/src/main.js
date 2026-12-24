@@ -472,7 +472,8 @@ function handle(action){
     }
     case 'stage':party.stage(toggle(party.room.stage,arg,stages.length));break
     case 'classicMode':case 'battleMode':party.mode(id==='battleMode');break
-    case 'crew':party.crew(arg);break
+    case 'inviteSeat':case 'acceptSeat':case 'declineSeat':case 'cancelSeat':case 'unpairSeat':
+      party.crew(arg,id.slice(0,-4));break
     case 'ready':party.ready();break
     case 'startParty':party.start();break
     case 'cancelLoad':party.cancel();break
@@ -532,6 +533,8 @@ function shortcut(code){
     const choice={Digit1:'cars',Digit2:'tune',Digit3:'boosts',Enter:'play'}[code]
     if(choice)handle(choice)
   }else if(screen==='lobby'&&code==='Enter'){
+    if(party.invitations.length===1)return party.crew(party.invitations[0].id,'accept')
+    if(party.invitations.length>1)return ui.querySelector('[data-do^="acceptSeat"]')?.focus()
     if(!party.host)party.ready()
     else if(party.canStart)party.start()
   }else if(screen==='results'&&code==='Enter'){

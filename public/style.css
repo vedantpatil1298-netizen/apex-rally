@@ -721,8 +721,13 @@ select{font-size:.88rem;max-width:48%;padding:.58rem .62rem}
 @media(max-width:520px){.hud .tools #wiper{position:absolute;right:0;top:110%}}
 
 .members>div:has(.seat){flex-wrap:wrap;gap:.45rem}
-.members .seat{background:var(--yellow,#ffca24);color:#141a24;font-weight:800;padding:.5em .7em;font-size:.8rem;border:0;cursor:pointer}
-.members .seat:hover{background:white}
+.lobby .seat{background:var(--yellow,#ffca24);color:#141a24;font-weight:800;padding:.5em .7em;font-size:.8rem;border:0;cursor:pointer}
+.seatRequest{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;background:#182438;padding:.65rem .85rem;border-left:4px solid #ffca24;margin-bottom:.35rem}
+.seatRequest strong{flex:1 1 13rem;overflow-wrap:anywhere;font-size:.98rem}
+.seatRequest.paired{border-color:var(--green)}
+.seatRequest .seat{min-height:40px;padding-inline:1rem;font-size:.96rem}
+.seatRequest .secondary{background:#35445b;color:white}
+.lobby .seat:hover,.lobby .seat:focus-visible{background:white;color:#141a24}
 .hud.gunner :is(.touchLeft,.touchRight,.dial,#note,#hint,#tagArea,#use1,.tools button:not([data-do=pause])){display:none}
 .hud.gunner .powerDock{bottom:4vh;left:auto;right:4vw;transform:none}
 .sight,#aimTip{position:absolute;pointer-events:none;left:50%;transform:translate(-50%,-50%)}
@@ -731,3 +736,5 @@ select{font-size:.88rem;max-width:48%;padding:.58rem .62rem}
 .sight:after{transform:rotate(90deg)}
 #aimTip{bottom:4vh;background:#0b111cee;padding:.6rem 1rem;color:white;font-weight:700;font-size:.9rem;text-align:center;max-width:56vw;width:max-content;border-left:3px solid #ffca24}
 @media(max-width:650px){#aimTip{left:3vw;transform:none;max-width:58vw}}
+.seatList{overflow-y:auto;max-height:35vh;flex:none}
+@media(max-width:540px){.seatRequest strong{flex-basis:100%}.seatRequest .seat{flex:1}}
